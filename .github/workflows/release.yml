@@ -1,0 +1,56 @@
+# Membuat GitHub Release otomatis saat Anda push tag versi (mis. 1.3.0, TANPA awalan "v").
+# Release ini yang dibaca plugin BRAT di Obsidian HP untuk instal & update otomatis.
+name: Rilis Plugin DocUsaha
+
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  rilis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build main.js & server/Code.gs + semua tes
+        run: npm test
+
+      - name: Cek versi tag = versi manifest.json
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          if [ "$V" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} tidak sama dengan versi manifest.json ($V)"; exit 1
+          fi
+
+      - name: Siapkan paket zip & catatan rilis
+        run: |
+          mkdir -p dist/docusaha
+          cp main.js manifest.json styles.css dist/docusaha/
+          (cd dist && zip -qr "docusaha-${GITHUB_REF_NAME}.zip" docusaha)
+          # ambil bagian versi ini dari CHANGELOG.md
+          awk -v v="## ${GITHUB_REF_NAME}" 'index($0,v)==1{p=1;next} /^## /{if(p)exit} p' CHANGELOG.md > dist/notes.md
+          cat >> dist/notes.md <<'TXT'
+
+          ### Cara memasang
+          - **Laptop:** salin `main.js`, `manifest.json`, `styles.css` ke folder `.obsidian/plugins/docusaha` (atau ekstrak `docusaha-x.y.z.zip` ke `.obsidian/plugins/`). Jangan hapus `data.json`.
+          - **HP / tablet:** pasang plugin **BRAT** → *Add beta plugin* → isi `NAMA-AKUN/NAMA-REPO` ini.
+          - **Server:** `Code.gs` = server Google Apps Script (lihat README → Memperbarui).
+          TXT
+          sed -i 's/^          //' dist/notes.md
+
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            main.js manifest.json styles.css server/Code.gs "dist/docusaha-${GITHUB_REF_NAME}.zip" \
+            --title "DocUsaha ${GITHUB_REF_NAME}" \
+            --notes-file dist/notes.md
