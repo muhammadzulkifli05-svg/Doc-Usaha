@@ -31,6 +31,7 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 - **Riwayat**: baris ringkas + filter cepat (Penjualan, Pengeluaran, Barang masuk, Cicilan); ketuk untuk detail, nota, edit, hapus.
 - **Menu**: daftar berkelompok (Setiap hari, Uang & pelanggan, Laporan & alat, Khusus Owner, Akun) menggantikan grid 16 ikon.
 - **Tablet**: beranda & menu dua kolom, kasir dengan ubin barang di kiri dan keranjang di kanan.
+- **Layar penuh (v1.3.1):** di HP & tablet, bar navigasi & tombol Obsidian di bagian bawah disembunyikan selama DocUsaha dibuka. Ikon ⤡ di header / Menu / Pengaturan untuk mematikan (mis. saat ingin kembali ke catatan Obsidian; bisa juga geser dari tepi kiri layar).
 - Server tidak berubah: v1.3 memakai **Code.gs v1.2** (tidak perlu deploy ulang jika v1.2 sudah terpasang).
 
 ## Baru di v1.2 — 22 koreksi keamanan & kebenaran data
@@ -213,18 +214,18 @@ Di HP tampilan otomatis berubah ke tata letak ponsel: header hijau dengan jam, k
 **Cara A — lewat terminal (rilis dibuat otomatis):**
 
 ```bash
-cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.3.0)
+cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.3.1)
 git remote add origin https://github.com/NAMA-AKUN/docusaha-obsidian.git
 git push -u origin main
-git push origin 1.3.0         # memicu GitHub Actions → GitHub Release otomatis
+git push origin 1.3.1         # memicu GitHub Actions → GitHub Release otomatis
 ```
 
 **Cara B — lewat situs GitHub (tanpa terminal):**
 1. github.com → **New repository** → nama `docusaha-obsidian` → *Create repository*.
 2. **uploading an existing file** → seret semua isi folder repo ini (kecuali folder `.git`) → *Commit changes*.
-3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.3.0` → *Create new tag*.
-4. Judul `DocUsaha 1.3.0`, tempel isi `RELEASE-NOTES-1.3.0.md`.
-5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.3.0.zip` → **Publish release**.
+3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.3.1` → *Create new tag*.
+4. Judul `DocUsaha 1.3.1`, tempel isi `RELEASE-NOTES-1.3.1.md`.
+5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.3.1.zip` → **Publish release**.
 
 Aturan Obsidian/BRAT: tag rilis **harus sama persis** dengan `version` di `manifest.json` (tanpa awalan `v`), dan `main.js`, `manifest.json`, `styles.css` harus dilampirkan sebagai file terpisah di rilis.
 

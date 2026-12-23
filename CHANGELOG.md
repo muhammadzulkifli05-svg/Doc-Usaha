@@ -1,5 +1,8 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.3.1 — 23 Desember 2026
+Mode **layar penuh** di Obsidian HP & tablet: bar navigasi bawah, toolbar, tombol mengambang & judul tab Obsidian disembunyikan selama DocUsaha dibuka sehingga tidak lagi menutupi tombol bawah DocUsaha. Aktif otomatis; matikan/nyalakan lewat ikon ⤡ di header, Menu, atau Pengaturan → Layar penuh.
+
 ## 1.3.0 — 23 Desember 2026
 Tampilan sederhana untuk HP & tablet (beranda ringkas, kasir cepat dengan ubin barang, stok & riwayat satu baris, menu daftar, tata letak tablet dua kolom). Pilihan Gaya tampilan: Otomatis / Sederhana / Lengkap. Server tetap Code.gs v1.2.
 

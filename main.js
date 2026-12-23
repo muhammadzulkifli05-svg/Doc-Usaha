@@ -1,4 +1,4 @@
-/* DocUsaha (Doc-U) v1.3.0 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) v1.3.1 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
  * DocUsaha (Doc-U) — Plugin Obsidian
  * Laptop (Windows/Mac/Linux) & HP (Android/iOS) · Server: Google Sheet + Apps Script
@@ -1787,7 +1787,7 @@ const VIEW_TYPE = 'docusaha-view';
 const DEFAULTS = {
   serverKode: '', demo: false, session: null, refreshDetik: 60, sembunyikanNominal: false,
   folderEkspor: 'DocUsaha', simpanFotoKeVault: true, cabangTerakhir: 'SEMUA', antrean: [], demoDb: null,
-  zonaLabel: 'WITA', tzOffset: 480, tema: 'terang', deviceId: '', deviceNama: '', pinAktif: false, pinHash: '', pinMenit: 5, pinGagal: 0, antreanGagal: [], tampilan: 'otomatis',
+  zonaLabel: 'WITA', tzOffset: 480, tema: 'terang', deviceId: '', deviceNama: '', pinAktif: false, pinHash: '', pinMenit: 5, pinGagal: 0, antreanGagal: [], tampilan: 'otomatis', layarPenuh: true,
   wajibFotoNonTunai: false, struk: { nama: 'DocUsaha', alamat: '', telp: '', footer: 'Terima kasih atas kepercayaan Anda', kertas: '58' }
 };
 /* Alamat server disimpan tersamar (bukan teks biasa) & tidak ditampilkan ke Admin */
@@ -2761,8 +2761,9 @@ class DocUView extends ItemView {
     this.render();
     if (this.sess()) this.refresh(true);
     this.resetAuto();
+    this.p.aturLayarPenuh();
   }
-  async onClose() { this.contentEl.empty(); }
+  async onClose() { this.contentEl.empty(); window.setTimeout(() => this.p.aturLayarPenuh(), 50); }
   applyTheme() { if (this.root) this.root.toggleClass('docu-dark', this.p.settings.tema === 'ikuti' && document.body.hasClass('theme-dark')); }
   resetAuto() {
     if (this.autoTimer) window.clearInterval(this.autoTimer);
@@ -2869,7 +2870,7 @@ class DocUView extends ItemView {
     this.applyTheme();
     this.root.empty(); this.shell = null;
     this.root.toggleClass('is-wide', !!this.wide); this.root.toggleClass('is-mobile', !this.wide);
-    this.root.toggleClass('is-simple', this.simple()); this.root.toggleClass('is-tablet', !this.wide && !!this.tablet);
+    this.root.toggleClass('is-simple', this.simple()); this.root.toggleClass('is-layar-penuh', document.body.hasClass('docu-layar-penuh')); this.root.toggleClass('is-tablet', !this.wide && !!this.tablet);
     if (!this.sess()) return this.renderLogin();
     if (this.p.locked && this.p.settings.pinAktif) return this.renderPin('unlock');
     if (this.p.setupPin || (this.p.butuhPin(this.s.data) && !this.p.settings.pinAktif)) return this.renderPin('setup');
@@ -3243,6 +3244,11 @@ class DocUView extends ItemView {
     const r = h.createDiv({ cls: 'docu-shead-right' });
     const eye = r.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Tampilkan / sembunyikan nominal' } }); ic(eye, this.hide() ? 'eye-off' : 'eye');
     eye.onclick = async () => { this.p.settings.sembunyikanNominal = !this.hide(); await this.p.saveSettings(); this.renderContent(); };
+    if (Platform.isMobile) {
+      const lp = this.p.settings.layarPenuh !== false;
+      const fs = r.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': lp ? 'Keluar layar penuh (tampilkan bar Obsidian)' : 'Layar penuh' } }); ic(fs, lp ? 'minimize-2' : 'maximize-2');
+      fs.onclick = () => this.p.setLayarPenuh(!lp);
+    }
     const sync = r.createEl('button', { cls: 'docu-sync is-compact' }); sync.onclick = () => this.refresh();
     return h;
   }
@@ -3313,6 +3319,7 @@ class DocUView extends ItemView {
       ['shield-check', 'Perangkat & PIN', () => this.go('perangkat')], ['bell-ring', 'Notifikasi WA', () => this.go('notifikasi')], ['shield', 'Jejak Audit', () => this.go('audit'), sm.mintaHapus]]]);
     grup.push(['Akun', [['lock', this.p.settings.pinAktif ? 'Ubah kunci PIN' : 'Buat kunci PIN', () => this.p.mulaiSetPin()], ['key-round', 'Ganti password', () => this.formPassword()]]
       .concat(own ? [['sheet', 'Buka Google Sheet', () => this.p.bukaSheet()]] : [])
+      .concat(Platform.isMobile ? [[this.p.settings.layarPenuh !== false ? 'minimize-2' : 'maximize-2', this.p.settings.layarPenuh !== false ? 'Matikan layar penuh (tampilkan bar Obsidian)' : 'Layar penuh (sembunyikan bar Obsidian)', () => this.p.setLayarPenuh(this.p.settings.layarPenuh === false)]] : [])
       .concat([['layout-dashboard', 'Pakai tampilan lengkap', () => this.ubahTampilan('lengkap')], ['settings', 'Pengaturan plugin', () => this.p.openSettings()], ['log-out', 'Keluar', () => this.p.logout()]])]);
     const wrap = body.createDiv({ cls: 'docu-smenu' });
     grup.forEach((g) => {
@@ -4171,6 +4178,7 @@ class DocUView extends ItemView {
     const l = body.createDiv({ cls: 'docu-list' });
     [['lock', this.p.settings.pinAktif ? 'Ubah kunci PIN' : 'Buat kunci PIN', () => this.p.mulaiSetPin()], ['key-round', 'Ganti password', () => this.formPassword()]]
       .concat(this.isOwner() ? [['sheet', 'Buka Google Sheet (Owner)', () => this.p.bukaSheet()]] : [])
+      .concat(Platform.isMobile ? [[this.p.settings.layarPenuh !== false ? 'minimize-2' : 'maximize-2', this.p.settings.layarPenuh !== false ? 'Matikan layar penuh' : 'Layar penuh (sembunyikan bar Obsidian)', () => this.p.setLayarPenuh(this.p.settings.layarPenuh === false)]] : [])
       .concat([['smartphone', 'Tampilan sederhana (HP & tablet)', () => this.ubahTampilan('sederhana')], ['settings', 'Pengaturan plugin', () => this.p.openSettings()], ['log-out', 'Keluar', () => this.p.logout()]]).forEach((x) => {
       const r = l.createDiv({ cls: 'docu-list-item is-row' }); ic(r.createSpan({ cls: 'docu-btn-ic' }), x[0]); r.createSpan({ cls: 'docu-grow', text: x[1] }); ic(r.createSpan(), 'chevron-right'); r.onclick = x[2];
     });
@@ -4960,6 +4968,8 @@ class DocUSettingTab extends PluginSettingTab {
     }
 
     new Setting(c).setName('Tampilan & sinkron').setHeading();
+    new Setting(c).setName('Layar penuh di HP & tablet').setDesc('Sembunyikan bar navigasi & tombol Obsidian di bagian bawah selama DocUsaha dibuka, supaya tidak menutupi tombol DocUsaha.')
+      .addToggle((t) => t.setValue(st.layarPenuh !== false).onChange((v) => this.p.setLayarPenuh(v)));
     new Setting(c).setName('Gaya tampilan').setDesc('Sederhana = tombol besar & menu ringkas, cocok untuk HP dan tablet. Otomatis = sederhana di HP/tablet, lengkap di laptop.')
       .addDropdown((d) => d.addOption('otomatis', 'Otomatis').addOption('sederhana', 'Selalu sederhana').addOption('lengkap', 'Selalu lengkap').setValue(st.tampilan || 'otomatis')
         .onChange(async (v) => { this.p.views().forEach((x) => x.ubahTampilan(v)); if (!this.p.views().length) { st.tampilan = v; await this.p.saveSettings(); } }));
@@ -5038,6 +5048,10 @@ class DocUsahaPlugin extends Plugin {
       this.registerInterval(window.setInterval(() => this.tickStatus(), 1000)); this.tickStatus();
     }
     this.registerEvent(this.app.workspace.on('css-change', () => this.views().forEach((v) => v.applyTheme())));
+    /* v1.3.1: layar penuh di HP/tablet — bar navigasi & tombol Obsidian disembunyikan selama DocUsaha dibuka */
+    this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.aturLayarPenuh()));
+    this.registerEvent(this.app.workspace.on('layout-change', () => this.aturLayarPenuh()));
+    if (this.app.workspace.onLayoutReady) this.app.workspace.onLayoutReady(() => this.aturLayarPenuh());
     // Kunci PIN otomatis: saat dibuka, saat tidak aktif, dan saat aplikasi ditinggal
     this.locked = !!(this.settings.pinAktif && this.settings.session);
     this.lastActive = Date.now();
@@ -5048,7 +5062,23 @@ class DocUsahaPlugin extends Plugin {
     });
     this.registerInterval(window.setInterval(() => { if (Date.now() - this.lastActive > this.pinMenit() * 60000) this.kunci(); }, 15000));
   }
-  onunload() { /* view dibersihkan otomatis oleh Obsidian */ }
+  onunload() { document.body.removeClass('docu-layar-penuh'); }
+  docuAktif() {
+    const ws = this.app.workspace;
+    try { if (ws.getActiveViewOfType) return !!ws.getActiveViewOfType(DocUView); } catch (e) { /* abaikan */ }
+    const l = ws.activeLeaf || (ws.getMostRecentLeaf && ws.getMostRecentLeaf());
+    return !!(l && l.view instanceof DocUView);
+  }
+  aturLayarPenuh() {
+    const on = !!(Platform.isMobile && this.settings.layarPenuh !== false && this.docuAktif());
+    document.body.toggleClass('docu-layar-penuh', on);
+    this.views().forEach((v) => v.root && v.root.toggleClass('is-layar-penuh', on));
+  }
+  async setLayarPenuh(on) {
+    this.settings.layarPenuh = !!on; await this.saveSettings(); this.aturLayarPenuh();
+    this.views().forEach((v) => v.renderContent(true));
+    new Notice(on ? 'Layar penuh aktif — bar Obsidian disembunyikan. Matikan lewat ikon ⤡ di atas atau Menu.' : 'Layar penuh mati — bar Obsidian tampil lagi.', 5000);
+  }
   tickStatus() {
     if (!this.statusEl) return;
     const w = waktu(this.settings.tzOffset), s = this.settings.session;

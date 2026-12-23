@@ -1,6 +1,6 @@
-/* DocUsaha (Doc-U) v1.3.0 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) — server Apps Script v1.2.0 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
- * CARA MEMASANG / MEMPERBARUI (v1.3.0)
+ * CARA MEMASANG / MEMPERBARUI (server v1.2.0)
  * 1. Buka Google Sheet DocUsaha → Ekstensi → Apps Script.
  * 2. Hapus SELURUH isi Code.gs, tempel seluruh file ini, klik Simpan (ikon disket).
  * 3. Pasang baru  : jalankan fungsi "setup" (pilih di atas → Jalankan), lalu
