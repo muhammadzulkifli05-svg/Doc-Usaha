@@ -140,6 +140,17 @@ function rp(n) {
   n = Math.round(Number(n) || 0);
   return (n < 0 ? '-Rp' : 'Rp') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
+const JENIS_UANG = [['pengeluaran', 'Pengeluaran'], ['pengeluaranTf', 'Pengeluaran lewat transfer'], ['kasbon', 'Kasbon'], ['setor', 'Setor bank'], ['uangMasuk', 'Uang masuk lain'], ['uangMasukTf', 'Uang masuk lewat transfer']];
+function kodeOp() { return 'OP' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 10).toUpperCase(); }
+function tglAngka(s) { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : '-'; }
+function tglPanjang(s) { const p = String(s || '').split('-'); if (p.length < 3) return ''; return HARI[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + ', ' + p[2] + ' ' + BULAN[+p[1] - 1] + ' ' + p[0]; }
+/* laporan jadi di kertas A4 */
+function cetakLaporan(html, judul) {
+  const css = "@page{size:A4;margin:14mm}body{font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;color:#0F172A;margin:0}h1{font-size:22px;margin:0}.s{color:#475569;margin:2px 0 16px}.k{display:flex;gap:32px;align-items:flex-start}.k>div{flex:1;min-width:0}h2{font-size:15px;margin:0 0 6px}.k>div:last-child h2:not(:first-child){margin-top:18px}table{width:100%;border-collapse:collapse}td{padding:4px 0;vertical-align:top}.g td{border-bottom:1px solid #E5E9EE;padding:6px 0}.r{text-align:right;white-space:nowrap;padding-left:10px}.m{color:#475569}.akhir td{border-top:1px solid #94A3B8;font-weight:700}.tebal td{font-weight:700}.hijau td{color:#0A5A2E;font-weight:700}";
+  const f = document.createElement('iframe'); f.setAttribute('style', 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'); document.body.appendChild(f);
+  const d = f.contentWindow.document; d.open(); d.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>' + esc(judul) + '</title><style>' + css + '</style></head><body>' + html + '</body></html>'); d.close();
+  setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { new Notice('Dialog cetak tidak tersedia di perangkat ini. Pakai Kirim WA atau Salin.', 7000); } setTimeout(() => f.remove(), 60000); }, 350);
+}
 function angkaMin(n) { return (n < 0 ? '-' : '') + angka(Math.abs(n)); }
 function tglPendek(s) { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '-' + p[1] : '-'; }
 /* harga jauh di luar grosir/eceran, biasanya kurang atau lebih nol (aturan sama dengan server) */
@@ -966,23 +977,12 @@ class KasirModal extends DocModal {
 /* ==========================================================================
  * VIEW UTAMA
  * ========================================================================== */
-class IsianLaporanModal extends DocModal {
-  constructor(app, view, D) { super(app); this.v = view; this.D = D; }
-  onOpen() {
-    this.modalEl.addClass('docu-modal', 'docu-lh-modal'); const s = this.v.lapSek().find((x) => x.key === this.D.sek);
-    this.titleEl.setText(this.D.id ? 'Ubah ' + s.judul.toLowerCase() : s.tambah);
-    this.contentEl.addClass('docu-form'); this.contentEl.createDiv({ cls: 'docu-muted', text: 'Laporan ' + fmtYmd(this.v.s.lap.tgl) });
-    this.v.isianLap(this.contentEl.createDiv({ cls: 'docu-lh-isian' }), this.D, () => this.close());
-  }
-  onClose() { if (this.v.s.lap) this.v.s.lap.isian = null; }
-}
-
 class DocUView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf); this.p = plugin;
     this.s = { screen: 'beranda', cabang: plugin.settings.cabangTerakhir || 'SEMUA', data: null, loading: false, err: null, q: '',
       stokFilter: 'semua', stokKat: 'Semua', riwayatF: { jenis: '', q: '', dari: '', sampai: '' }, riwayat: null,
-      laporanF: { periode: 'harian', tanggal: '' }, laporan: null, kasbonTab: 'karyawan', kreditFilter: 'belum', tokens: null, users: null,
+      laporanF: { periode: 'harian', tanggal: '' }, laporan: null, kasbonTab: 'karyawan', kreditFilter: 'semua', tokens: null, users: null,
       audit: null, login: { mode: null, msg: '' }, stack: [] };
   }
   getViewType() { return VIEW_TYPE; }
@@ -1032,7 +1032,7 @@ class DocUView extends ItemView {
       this.s.data = d; this.s.err = null; this.s.offline = false;
       if (!this.isOwner()) this.s.cabang = d.cabangAktif;
       if (first || !this.shell) this.render(); else if (!(silent && this.sedangKetik())) this.renderContent(true);
-      if (!silent && !this.sedangKetik()) this.loadScreenData(this.s.screen, false);
+      if (!silent) this.loadScreenData(this.s.screen, false);
     } catch (e) {
       this.s.err = e.message; this.s.offline = e.code === 'NETWORK';
       if (!silent) new Notice('DocUsaha: ' + e.message, 6000);
@@ -1067,9 +1067,10 @@ class DocUView extends ItemView {
   loadScreenData(screen, reset) {
     const today = waktu(this.off()).ymd;
     if (screen === 'riwayat') { if (reset) this.s.riwayat = null; this.loadRiwayat(); }
-    if (screen === 'laporanharian') this.muatLaporan(reset && !(this.s.lap && this.s.lap.isian));
-    if (screen === 'laporanlama') this.loadX('daftarLaporan', 'lapLama', { cabang: this.lapCab() });
-    if (screen === 'dataawal') this.loadX('getDataAwal', 'awalX', { cabang: this.lapCab() });
+    if (screen === 'laporanharian') this.muatLaporan(false);
+    if (screen === 'laporanlama') { this.loadX('daftarLaporan', 'lapLama', { cabang: this.lapCab() }); this.muatLama(); }
+    if (screen === 'kreditlama') this.loadKredit();
+    if (screen === 'dataawal' && !(this.s.awalX && this.s.awalX.v && this.s.awalX.cabang === this.lapCab())) this.loadX('getDataAwal', 'awalX', { cabang: this.lapCab() });
     if (screen === 'kredit') this.loadKredit();
     if (screen === 'laporan') { if (reset) this.s.laporan = null; this.loadLaporan(); }
     if (screen === 'token') this.loadOwner('listToken', 'tokens');
@@ -1085,7 +1086,13 @@ class DocUView extends ItemView {
     if (screen === 'scan' && this.isOwner() && !this.s.aiCfg) this.loadX('getAI', 'aiCfg', {});
   }
   reloadScreen() { this.loadScreenData(this.s.screen, false); }
-  back() { const prev = this.s.stack.pop() || 'beranda'; this.s.screen = prev; this.render(); }
+  back() {
+    const dari = this.s.screen, prev = this.s.stack.pop() || 'beranda'; this.s.screen = prev;
+    if (dari === 'isianlap' && this.s.lap) this.s.lap.isian = null;
+    if (prev === 'laporanlama' && !this.s.lamaD) this.loadScreenData(prev);
+    if ((prev === 'laporanharian' && !(this.s.lap && this.s.lap.d)) || (prev === 'dataawal' && !this.s.awalX) || prev === 'kredit') this.loadScreenData(prev);
+    this.render(); if (this.contentArea) this.contentArea.scrollTop = 0;
+  }
   async loadX(action, key, payload) {
     this.s[key] = null;
     try { this.s[key] = await this.p.api.call(action, payload || {}); } catch (e) { this.s[key] = { err: e.message }; }
@@ -1093,7 +1100,7 @@ class DocUView extends ItemView {
   }
   async loadKredit() {
     try { this.s.kreditX = await this.p.api.call('daftarPiutang', { cabang: this.s.cabang, semua: true }); } catch (e) { this.s.kreditX = { err: e.message }; }
-    if (this.contentArea && this.s.screen === 'kredit') this.renderContent(true);
+    if (this.contentArea && ['kredit', 'kreditlama'].indexOf(this.s.screen) >= 0) this.renderContent(true);
   }
   async loadOwner(action, key) {
     this.s[key] = null;
@@ -1101,7 +1108,7 @@ class DocUView extends ItemView {
     if (this.contentArea) this.renderContent();
   }
   async gantiCabang(c) {
-    this.s.cabang = c; this.s.lap = null; this.s.kreditX = null; this.s.lapLama = null; this.s.awalX = null; this.p.settings.cabangTerakhir = c; await this.p.saveSettings();
+    this.s.cabang = c; this.s.lap = null; this.s.kreditX = null; this.s.lapLama = null; this.s.awalX = null; this.s.lamaTgl = ''; this.s.lamaD = null; this.s.bayarK = null; this.p.settings.cabangTerakhir = c; await this.p.saveSettings();
     this.s.data = null; this.render(); await this.refresh(true);
   }
   chip(key) {
@@ -1140,8 +1147,7 @@ class DocUView extends ItemView {
     if (this.wide) {
       this.navEl = this.shell.createDiv({ cls: 'docu-sidebar' });
       const main = this.shell.createDiv({ cls: 'docu-main' });
-      this.topEl = main.createDiv({ cls: 'docu-topbar' });
-      this.renderTopbar();
+      this.topEl = null;
       this.contentArea = main.createDiv({ cls: 'docu-content' });
       this.renderNav();
     } else {
@@ -1248,39 +1254,20 @@ class DocUView extends ItemView {
   }
   renderNav() {
     if (!this.navEl) return;
-    const el = this.navEl; const navScroll = el.scrollTop; el.empty();
-    setTimeout(() => { el.scrollTop = navScroll; }, 0);
-    const head = el.createDiv({ cls: 'docu-side-head' });
-    this.logo(head);
-    this.clock(head, 'is-side');
-    const d = this.s.data;
-    el.createDiv({ cls: 'docu-side-label', text: this.isOwner() ? 'Cabang' : 'Cabang Anda' });
-    const cl = el.createDiv({ cls: 'docu-side-cabang' });
-    const opts = this.isOwner() ? [['SEMUA', 'Semua Cabang', 'Gabungan']].concat(d.cabangList.map((c) => [c, 'Cabang ' + c, ''])) : [[d.user.cabang, 'Cabang ' + d.user.cabang, '']];
-    opts.forEach((o) => {
-      const b = cl.createDiv({ cls: 'docu-side-cab' + (this.s.cabang === o[0] ? ' is-active' : '') });
-      const dot = b.createSpan({ cls: 'docu-side-cab-dot' }); dot.setText(o[0] === 'SEMUA' ? '∑' : o[0].charAt(0));
-      const tx = b.createDiv({ cls: 'docu-side-cab-text' }); tx.createDiv({ text: o[1] });
-      const pc = (d.perCabang || []).find((x) => x.cabang === o[0]);
-      tx.createDiv({ cls: 'docu-side-cab-sub', text: o[0] === 'SEMUA' ? 'Ringkasan gabungan' : (pc ? 'Omzet hari ini ' + (this.hide() ? '••••' : rpPendek(pc.omzetHariIni)) : 'Data cabang sendiri') });
-      if (this.isOwner()) b.onclick = () => this.gantiCabang(o[0]);
-    });
-    this.navItems().forEach((sec) => {
-      el.createDiv({ cls: 'docu-side-label', text: sec[0] });
-      const nav = el.createDiv({ cls: 'docu-side-nav' });
-      sec[1].forEach((n) => {
-        const b = nav.createDiv({ cls: 'docu-side-item' + (this.s.screen === n[0] ? ' is-active' : '') });
-        ic(b.createSpan({ cls: 'docu-side-ic' }), n[2]); b.createSpan({ cls: 'docu-grow', text: n[1] });
-        if (n[3]) b.createSpan({ cls: 'docu-side-badge', text: String(n[3]) });
-        b.onclick = () => (n[0] === 'laporanharian' ? this.bukaLaporan() : this.go(n[0]));
-      });
-    });
-    const foot = el.createDiv({ cls: 'docu-side-foot' });
-    const u = foot.createDiv({ cls: 'docu-user' });
-    u.createDiv({ cls: 'docu-avatar', text: (d.user.nama || '?').charAt(0).toUpperCase() });
-    const ut = u.createDiv({ cls: 'docu-user-text' }); ut.createDiv({ cls: 'docu-user-name', text: d.user.nama });
-    ut.createDiv({ cls: 'docu-user-role', text: (this.isOwner() ? 'Owner' : 'Admin / Kasir') + ' · ' + (this.isOwner() ? 'Semua cabang' : 'Cabang ' + d.user.cabang) });
-    const out = u.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Keluar' } }); ic(out, 'log-out'); out.onclick = () => this.p.logout();
+    const el = this.navEl, d = this.s.data, own = this.isOwner(), gul = el.scrollTop; el.empty(); setTimeout(() => { el.scrollTop = gul; }, 0);
+    const head = el.createDiv({ cls: 'dz-merek' }); head.createDiv({ cls: 'dz-merek-j', text: 'DocUsaha' });
+    if (own) {
+      const w = head.createDiv({ cls: 'dz-merek-c' }), s = w.createEl('select', { attr: { 'aria-label': 'Pilih cabang' } }); [['SEMUA', 'Semua Cabang, Owner']].concat(d.cabangList.map((x) => [x, 'Cabang ' + x + ', Owner'])).forEach((o) => { s.createEl('option', { text: o[1] }).value = o[0]; }); s.value = this.s.cabang; s.onchange = () => this.gantiCabang(s.value); ic(w.createSpan(), 'chevron-down');
+    } else head.createDiv({ cls: 'dz-merek-c', text: 'Cabang ' + d.user.cabang + ', Admin' });
+    const sm = d.summary, induk = { laporanlama: 'laporanharian', dataawal: 'laporanharian', daftarbarang: 'laporanharian', isianlap: 'laporanharian', hitunglaci: 'laporanharian', kreditlama: 'kredit' }[this.s.screen] || this.s.screen;
+    const nav = el.createDiv({ cls: 'dz-nav' }), item = (n) => { const b = nav.createEl('button', { cls: 'dz-nav-i' + (induk === n[0] ? ' is-on' : ''), attr: induk === n[0] ? { 'aria-current': 'page' } : {} }); b.createSpan({ text: n[1] }); if (n[2]) b.createSpan({ cls: 'dz-nav-n', text: String(n[2]) }); b.onclick = () => (n[0] === 'laporanharian' ? this.bukaLaporan() : this.go(n[0])); };
+    [['beranda', 'Beranda'], ['laporanharian', 'Laporan Harian', d.laporan && own ? d.laporan.mintaUbah.length : 0], ['stok', 'Stok Barang'], ['pesanan', 'Pesanan', sm.pesananAktif], ['kaskecil', 'Kas Kecil (Laci)'], ['pengeluaran', 'Pengeluaran Harian'], ['kasbon', 'Gaji & Kasbon', sm.kasbonMenunggu], ['kredit', 'Kredit (Piutang)'], ['riwayat', 'Riwayat & Aktivitas', own ? sm.mintaHapus : 0], ['pelanggan', 'Nama Pemesan']].forEach(item);
+    const lain = [['cari', 'Cari'], ['laporan', 'Laporan bulanan'], ['kulakan', 'Saran Kulakan'], ['rusak', 'Barang Rusak'], ['scan', 'Scan Laporan AI']].concat(own ? [['token', 'Token 1 Bulan'], ['batas', 'Batas Stok'], ['pengguna', 'Pengguna'], ['perangkat', 'Perangkat & PIN'], ['notifikasi', 'Notifikasi WA'], ['audit', 'Jejak Audit']] : []);
+    const buka = this.s.navLain || lain.some((x) => x[0] === induk), t = nav.createEl('button', { cls: 'dz-nav-i', attr: { 'aria-expanded': String(!!buka) } }); t.createSpan({ text: 'Menu lainnya' }); ic(t.createSpan({ cls: 'dz-nav-p' }), buka ? 'chevron-up' : 'chevron-down'); t.onclick = () => { this.s.navLain = !buka; this.renderNav(); };
+    if (buka) lain.forEach(item);
+    const f = el.createDiv({ cls: 'dz-kakinav' }); const u = f.createDiv({ cls: 'docu-grow' }); u.createDiv({ cls: 'dz-tebal', text: d.user.nama }); const sy = u.createEl('button', { cls: 'docu-sync' }); sy.onclick = () => this.refresh();
+    const mata = f.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Tampilkan atau sembunyikan angka' } }); ic(mata, this.hide() ? 'eye-off' : 'eye'); mata.onclick = async () => { this.p.settings.sembunyikanNominal = !this.hide(); await this.p.saveSettings(); this.render(); };
+    const o = f.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Keluar' } }); ic(o, 'log-out'); o.onclick = () => this.p.logout();
   }
   renderTopbar() {
     const el = this.topEl; el.empty();
@@ -1295,36 +1282,35 @@ class DocUView extends ItemView {
     this.renderStatus();
   }
   renderBottom() {
-    const el = this.bottomEl; el.empty();
-    const sd = this.simple();
-    [['beranda', 'Beranda', 'home'], ['stok', 'Stok', 'package'], ['__kasir', sd ? 'Jual' : 'Kasir', 'shopping-cart'], ['riwayat', 'Riwayat', 'history'], ['menu', sd ? 'Menu' : 'Lainnya', sd ? 'menu' : 'layout-grid']].forEach((n) => {
-      const b = el.createDiv({ cls: 'docu-bn-item' + (n[0] === '__kasir' ? ' is-fab' : '') + (this.s.screen === n[0] ? ' is-active' : '') });
-      ic(b.createDiv({ cls: 'docu-bn-ic' }), n[2]); b.createDiv({ cls: 'docu-bn-label', text: n[1] });
+    const el = this.bottomEl; el.empty(); el.toggleClass('is-kaki', !!this.kaki);
+    if (this.kaki) { this.kaki(el); return; }
+    [['beranda', 'Beranda'], ['stok', 'Stok'], ['__kasir', this.simple() ? 'Jual' : 'Kasir'], ['riwayat', 'Riwayat'], ['menu', this.simple() ? 'Menu' : 'Lainnya']].forEach((n) => {
+      const b = el.createEl('button', { cls: 'dz-bn' + (this.s.screen === n[0] ? ' is-on' : ''), text: n[1] });
       b.onclick = () => { if (n[0] === '__kasir') new KasirModal(this.app, this).open(); else { this.s.stack = []; this.go(n[0]); } };
     });
   }
-  appBar(c, title, actions) {
+  /* judul halaman; sub = teks kecil di bawah judul (atau fungsi yang menggambarnya) */
+  appBar(c, title, actions, sub) {
+    const subIsi = (el) => { if (typeof sub === 'function') sub(el); else el.setText(sub || (this.s.cabang === 'SEMUA' ? 'Semua cabang' : 'Cabang ' + this.s.cabang)); };
     if (this.wide) {
-      const h = c.createDiv({ cls: 'docu-page-head' });
-      h.createDiv({ cls: 'docu-page-title', text: title });
-      const a = h.createDiv({ cls: 'docu-page-actions' }); if (actions) actions(a);
-      return h;
+      const h = c.createDiv({ cls: 'dz-judul' }), t = h.createDiv(); t.createEl('h1', { text: title }); subIsi(t.createDiv({ cls: 'dz-sub' }));
+      const a = h.createDiv({ cls: 'dz-aksi' }); if (actions) actions(a); return h;
     }
-    const bar = c.createDiv({ cls: 'docu-appbar' });
-    const bk = bar.createEl('button', { cls: 'docu-icon-btn' }); ic(bk, 'chevron-left'); bk.onclick = () => this.back();
-    bar.createDiv({ cls: 'docu-appbar-title', text: title });
+    const bar = c.createDiv({ cls: 'docu-appbar dz-appbar' });
+    const bk = bar.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Kembali' } }); ic(bk, 'chevron-left'); bk.onclick = () => this.back();
+    const t = bar.createDiv({ cls: 'docu-grow' }); t.createEl('h1', { text: title }); subIsi(t.createDiv({ cls: 'dz-sub' }));
     const a = bar.createDiv({ cls: 'docu-page-actions' }); if (actions) actions(a);
-    const sync = bar.createEl('button', { cls: 'docu-sync is-compact' }); sync.onclick = () => this.refresh();
-    this.renderStatus();
-    return bar;
+    if (typeof sub !== 'function') { const sync = bar.createEl('button', { cls: 'docu-sync is-compact' }); sync.onclick = () => this.refresh(); this.renderStatus(); } return bar;
   }
   btn(el, text, icon, fn, cls) { const b = el.createEl('button', { cls: cls || 'docu-btn' }); if (icon) ic(b.createSpan({ cls: 'docu-btn-ic' }), icon); if (text) b.createSpan({ text: text }); b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; }
   empty(el, text, icon) { const e = el.createDiv({ cls: 'docu-empty' }); ic(e.createDiv({ cls: 'docu-empty-ic' }), icon || 'info'); e.createDiv({ text: text }); return e; }
   renderContent() {
     const c = this.contentArea; if (!c) return;
-    const st = c.scrollTop; c.empty();
+    const st = c.scrollTop; c.empty(); this.kaki = null;
+    /* layar dilebarkan saat mengisi di tampilan HP → kembali ke halaman laporan */
+    if (this.wide && ['isianlap', 'hitunglaci'].indexOf(this.s.screen) >= 0) { this.s.screen = 'laporanharian'; if (this.s.lap && this.s.lap.isian && this.s.lap.isian.sek !== 'penjualan') this.s.lap.isian = null; }
     c.toggleClass('is-home', this.s.screen === 'beranda' && !this.wide);
-    const fn = { beranda: this.scrBeranda, stok: this.scrStok, cari: this.scrCari, riwayat: this.scrRiwayat, kredit: this.scrKredit, laporanharian: this.scrLaporanHarian, laporanlama: this.scrLaporanLama, dataawal: this.scrDataAwal, kasbon: this.scrKasbon,
+    const fn = { beranda: this.scrBeranda, stok: this.scrStok, cari: this.scrCari, riwayat: this.scrRiwayat, kredit: this.scrKredit, laporanharian: this.scrLaporanHarian, laporanlama: this.scrLaporanLama, dataawal: this.scrDataAwal, isianlap: this.scrIsianLap, hitunglaci: this.scrHitungLaci, daftarbarang: this.scrDaftarBarang, kreditlama: this.scrKreditLama, kasbon: this.scrKasbon,
       pelanggan: this.scrPelanggan, laporan: this.scrLaporan, token: this.scrToken, pengguna: this.scrPengguna, audit: this.scrAudit, menu: this.scrMenu,
       pengeluaran: this.scrPengeluaran, kaskecil: this.scrKasKecil, pesanan: this.scrPesanan, rusak: this.scrRusak, kulakan: this.scrKulakan, scan: this.scrScan,
       batas: this.scrBatas, notifikasi: this.scrNotifikasi, perangkat: this.scrPerangkat }[this.s.screen] || this.scrBeranda;
@@ -1493,7 +1479,7 @@ class DocUView extends ItemView {
       [['SEMUA', 'Semua Cabang']].concat(d.cabangList.map((x) => [x, 'Cabang ' + x])).forEach((o) => { const e = sel.createEl('option', { text: o[1] }); e.value = o[0]; });
       sel.value = this.s.cabang; sel.onchange = () => this.gantiCabang(sel.value);
     } else tx.createDiv({ cls: 'docu-shead-title', text: 'Cabang ' + d.user.cabang });
-    tx.createDiv({ cls: 'docu-shead-sub', text: w.hari + ', ' + w.tgl + ' ' + w.bulan + ' ' + w.tahun + ' · ' + d.user.nama.split(' ')[0] });
+    tx.createDiv({ cls: 'docu-shead-sub', text: w.hari + ', ' + w.tgl + ' ' + w.bulan + ' ' + w.tahun });
     const r = h.createDiv({ cls: 'docu-shead-right' });
     const eye = r.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Tampilkan / sembunyikan nominal' } }); ic(eye, this.hide() ? 'eye-off' : 'eye');
     eye.onclick = async () => { this.p.settings.sembunyikanNominal = !this.hide(); await this.p.saveSettings(); this.renderContent(); };
@@ -1506,52 +1492,17 @@ class DocUView extends ItemView {
     return h;
   }
   berandaSederhana(c) {
-    const d = this.s.data, sm = d.summary;
+    const d = this.s.data, sm = d.summary, h = this.angkaHariIni();
     this.headSederhana(c);
-    const body = c.createDiv({ cls: 'docu-pad docu-sbody' });
-    const grid = body.createDiv({ cls: 'docu-sgrid' });
-    const A = grid.createDiv({ cls: 'docu-scol' }), B = grid.createDiv({ cls: 'docu-scol' });
-    const hero = A.createDiv({ cls: 'docu-shero' });
-    hero.createDiv({ cls: 'docu-shero-label', text: this.s.cabang === 'SEMUA' && this.isOwner() ? 'Penjualan hari ini · semua cabang' : 'Penjualan hari ini' });
-    hero.createDiv({ cls: 'docu-shero-val', text: this.money(sm.omzetHariIni) });
-    hero.createDiv({ cls: 'docu-shero-sub', text: (sm.transaksiHariIni || 0) + ' transaksi' + (this.isOwner() && sm.labaHariIni != null ? ' · laba ' + (this.hide() ? '••••' : rpPendek(sm.labaHariIni)) : '') });
-    const mini = hero.createDiv({ cls: 'docu-shero-mini' });
-    [['Pengeluaran', sm.pengeluaranHariIni, 'pengeluaran'], ['Kas laci', sm.kasLaci, 'kaskecil']].forEach((x) => {
-      const m = mini.createDiv({ cls: 'docu-shero-chip' }); m.createDiv({ cls: 'docu-shero-chip-l', text: x[0] }); m.createDiv({ cls: 'docu-shero-chip-v', text: this.hide() ? '••••' : rpPendek(x[1]) });
-      m.onclick = () => this.go(x[2]);
-    });
+    const body = c.createDiv({ cls: 'dz-isi is-beranda' }), A = body.createDiv({ cls: 'dz-kol' }), B = body.createDiv({ cls: 'dz-kol' });
+    const k = this.kartu(A); k.createDiv({ cls: 'dz-redup', text: this.s.cabang === 'SEMUA' && this.isOwner() ? 'Penjualan hari ini, semua cabang' : 'Penjualan hari ini' }); k.createDiv({ cls: 'dz-30', text: 'Rp' + this.nn(sm.omzetHariIni) });
+    const m = k.createDiv({ cls: 'dz-duo' }); [['Kas laci', sm.kasLaci, 'kaskecil'], ['Kredit baru', h.kredit, 'kredit'], ['Pengeluaran', sm.pengeluaranHariIni, 'pengeluaran']].forEach((x) => { const e = m.createDiv(); e.createDiv({ cls: 'dz-redup', text: x[0] }); e.createDiv({ cls: 'dz-tebal', text: this.nn(x[1]) }); e.onclick = () => this.go(x[2]); });
     this.bannerLaporan(A);
-    const act = A.createDiv({ cls: 'docu-sactions' });
-    [['Jual', 'shopping-cart', 'green', () => new KasirModal(this.app, this).open()],
-      ['Pengeluaran', 'receipt', 'orange', () => this.formPengeluaran()],
-      ['Barang Masuk', 'package-plus', 'blue', () => this.formBarangMasuk()],
-      ['Pesanan', 'clipboard-list', 'purple', () => this.go('pesanan'), sm.pesananAktif]].forEach((x) => {
-      const b = act.createEl('button', { cls: 'docu-saction is-' + x[2] });
-      ic(b.createSpan({ cls: 'docu-saction-ic' }), x[1]); b.createSpan({ cls: 'docu-saction-label', text: x[0] });
-      if (x[4]) b.createSpan({ cls: 'docu-saction-badge', text: String(x[4]) });
-      b.onclick = x[3];
-    });
-    const alerts = this.daftarPeringatan();
-    if (alerts.length) {
-      B.createDiv({ cls: 'docu-stitle', text: 'Perlu perhatian' });
-      const box = B.createDiv({ cls: 'docu-slist' });
-      const tampil = this.s.semuaPeringatan ? alerts : alerts.slice(0, 3);
-      tampil.forEach((x) => { const r = box.createDiv({ cls: 'docu-slist-item ' + x[3] }); ic(r.createSpan({ cls: 'docu-slist-ic' }), x[0]); r.createSpan({ cls: 'docu-grow', text: x[1] }); ic(r.createSpan({ cls: 'docu-slist-go' }), 'chevron-right'); r.onclick = x[2]; });
-      if (alerts.length > 3) { const m = box.createDiv({ cls: 'docu-slist-more', text: this.s.semuaPeringatan ? 'Tampilkan lebih sedikit' : '+' + (alerts.length - 3) + ' lainnya' }); m.onclick = () => { this.s.semuaPeringatan = !this.s.semuaPeringatan; this.renderContent(true); }; }
-    }
-    if (this.isOwner() && d.perCabang && this.s.cabang === 'SEMUA') {
-      B.createDiv({ cls: 'docu-stitle', text: 'Per cabang hari ini' });
-      const box = B.createDiv({ cls: 'docu-slist' });
-      d.perCabang.forEach((pc) => {
-        const r = box.createDiv({ cls: 'docu-slist-item' }); r.createSpan({ cls: 'docu-scab-dot', text: pc.cabang.charAt(0) });
-        const t = r.createDiv({ cls: 'docu-grow' }); t.createDiv({ cls: 'docu-strong', text: pc.cabang });
-        if (pc.stokMenipis + pc.stokHabis) t.createDiv({ cls: 'docu-muted', text: '⚠ ' + (pc.stokMenipis + pc.stokHabis) + ' stok perlu kulakan' });
-        r.createSpan({ cls: 'docu-strong', text: this.hide() ? '••••' : rpPendek(pc.omzetHariIni) });
-        r.onclick = () => this.gantiCabang(pc.cabang);
-      });
-    }
-    const th = B.createDiv({ cls: 'docu-stitle' }); th.createSpan({ text: 'Terakhir' }); const lk = th.createEl('a', { text: 'Semua →' }); lk.onclick = () => this.go('riwayat');
-    this.feed(B, d.aktivitas.slice(0, this.tablet ? 8 : 5));
+    const act = A.createDiv({ cls: 'dz-empat is-besar' }); [['Jual', () => new KasirModal(this.app, this).open()], ['Pengeluaran', () => this.formPengeluaran()], ['Barang Masuk', () => this.formBarangMasuk()], ['Kredit', () => this.go('kredit')]].forEach((x) => { const b = act.createEl('button', { cls: 'dz-menu-b', text: x[0] }); b.onclick = x[1]; });
+    const al = this.daftarPeringatan(); if (al.length) { const q = this.kartu(B, 'Perlu perhatian'); (this.s.semuaPeringatan ? al : al.slice(0, 3)).forEach((x) => { const r = q.createDiv({ cls: 'dz-brs is-klik' }); r.createSpan({ text: x[1] }); r.createSpan({ cls: 'dz-hj', text: 'Lihat' }); r.onclick = x[2]; }); if (al.length > 3) this.tmb(q, this.s.semuaPeringatan ? 'Lebih sedikit' : (al.length - 3) + ' lainnya', 'is-link', () => { this.s.semuaPeringatan = !this.s.semuaPeringatan; this.renderContent(true); }); }
+    if (this.isOwner() && d.perCabang && this.s.cabang === 'SEMUA') { const q = this.kartu(B, 'Per cabang hari ini'); d.perCabang.forEach((pc) => { this.baris2(q, pc.cabang + (pc.stokMenipis + pc.stokHabis ? ', ' + (pc.stokMenipis + pc.stokHabis) + ' stok menipis' : ''), this.nn(pc.omzetHariIni), 'is-klik').onclick = () => this.gantiCabang(pc.cabang); }); }
+    const tr = this.kartu(B), th = tr.createDiv({ cls: 'dz-kepala' }); th.createDiv({ cls: 'dz-h3', text: 'Terakhir' }); this.tmb(th, 'Semua', 'is-link', () => this.go('riwayat'));
+    const ak = d.aktivitas.slice(0, this.tablet ? 8 : 5); if (!ak.length) tr.createDiv({ cls: 'dz-redup', text: 'Belum ada aktivitas.' }); ak.forEach((x) => this.baris2(tr, x.teks.replace(/^\[Laporan (\d{4})-(\d{2})-(\d{2})\]\s*/, '$3-$2, '), x.nominal === null || x.nominal === undefined || x.nominal === '' ? '' : this.nn(x.nominal)));
   }
   menuSederhana(c) {
     const d = this.s.data, own = this.isOwner(), sm = d.summary;
@@ -1720,16 +1671,11 @@ class DocUView extends ItemView {
   scrBeranda(c) {
     const d = this.s.data, sm = d.summary;
     if (this.simple()) return this.berandaSederhana(c);
+    if (this.wide) this.s.data && (this._bodyB = this.berandaLebar(c));
     if (!this.wide) { this.mobileHeader(c); const ch = c.createDiv({ cls: 'docu-pad' }); this.chips(ch); }
-    const body = c.createDiv({ cls: 'docu-pad' });
-    if (this.wide) {
-      const h = body.createDiv({ cls: 'docu-page-head' });
-      const t = h.createDiv(); t.createDiv({ cls: 'docu-page-title', text: 'Halo, ' + d.user.nama.split(' ')[0] + ' 👋' });
-      t.createDiv({ cls: 'docu-muted', text: (this.s.cabang === 'SEMUA' ? 'Ringkasan gabungan semua cabang' : 'Cabang ' + this.s.cabang) + ' · ' + fmtYmd(d.tanggalServer) });
-      this.bannerLaporan(body);
-      this.statCards(body);
-    }
-    if (!this.wide) this.bannerLaporan(body);
+    const body = this.wide ? this._bodyB : c.createDiv({ cls: 'docu-pad' });
+    if (!this.wide) {
+    this.bannerLaporan(body);
     const alerts = this.daftarPeringatan();
     if (alerts.length) {
       const a = body.createDiv({ cls: 'docu-alerts' });
@@ -1744,6 +1690,7 @@ class DocUView extends ItemView {
       b.createDiv({ cls: 'docu-menu-label', text: m[1] });
       b.onclick = m[4];
     });
+    }
     if (this.isOwner() && d.perCabang && this.s.cabang === 'SEMUA') {
       const h = body.createDiv({ cls: 'docu-section-title' }); h.createSpan({ text: 'Perkembangan per Cabang (hari ini)' });
       const lk = h.createEl('a', { text: 'Bandingkan →' }); lk.onclick = () => this.go('laporan');
@@ -1839,7 +1786,7 @@ class DocUView extends ItemView {
   scrCari(c) {
     const d = this.s.data, q = this.s.q.trim().toLowerCase();
     const body = c.createDiv({ cls: 'docu-pad' });
-    if (!this.wide) { this.appBar(c, 'Pencarian'); const sb = this.searchBox(body); const i = sb.querySelector('input'); setTimeout(() => { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 0); }
+    { this.appBar(c, 'Cari'); const sb = this.searchBox(body); const i = sb.querySelector('input'); setTimeout(() => { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 0); }
     body.createDiv({ cls: 'docu-muted', text: 'Hasil untuk "' + this.s.q + '" — tekan Enter untuk mencari di seluruh riwayat transaksi.' });
     const has = (s) => String(s || '').toLowerCase().indexOf(q) >= 0;
     const groups = [
@@ -2052,258 +1999,382 @@ class DocUView extends ItemView {
     this.cetak(h, T.join('\n'), 'Pesanan ' + x.id);
   }
 
-  /* ---------------- LAPORAN HARIAN (v1.4) ---------------- */
+  /* ---------------- LAPORAN HARIAN — tampilan mengikuti rancangan "DocUsaha 1.4" ---------------- */
   lapCab() { const d = this.s.data; return this.s.cabang !== 'SEMUA' ? this.s.cabang : this.s.lapCabang || d.cabangList[0]; }
   lapHari() { return waktu(this.off()).ymd; }
   bukaLaporan(tgl) { this.s.lap = null; this.s.lapTgl = tgl || this.lapHari(); this.go('laporanharian'); }
   /* true bila ada isian terbuka → penyegaran otomatis tidak menggambar ulang supaya ketikan tidak hilang */
   sedangKetik() {
-    const a = document.activeElement, L = this.s.lap;
-    if (['laporanharian', 'dataawal'].indexOf(this.s.screen) >= 0 && L && L.isian) return true;
-    if (this.s.screen === 'dataawal') return true;
+    if (['laporanharian', 'isianlap', 'hitunglaci', 'dataawal', 'kreditlama', 'daftarbarang'].indexOf(this.s.screen) >= 0) return true;
+    const a = document.activeElement;
     return !!(a && this.contentArea && this.contentArea.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName));
   }
   async muatLaporan(reset) {
     const cab = this.lapCab(), tgl = this.s.lapTgl || this.lapHari();
-    if (reset || !this.s.lap || this.s.lap.cab !== cab || this.s.lap.tgl !== tgl) this.s.lap = { cab: cab, tgl: tgl, d: null, isian: null, fisik: '', alasan: '' };
+    if (reset || !this.s.lap || this.s.lap.cab !== cab || this.s.lap.tgl !== tgl) this.s.lap = { cab: cab, tgl: tgl, d: null, isian: null, fisik: '', alasan: '', baris: {} };
     const L = this.s.lap;
     try { const d = await this.p.api.call('laporanHarian', { cabang: cab, tanggal: tgl }); if (this.s.lap === L) this.terimaLaporan(d); }
     catch (e) { if (this.s.lap === L) L.err = e.message; }
-    if (this.contentArea && this.s.screen === 'laporanharian' && !(L.isian && L.d && !reset)) this.renderContent(true);
+    if (this.contentArea && ['laporanharian', 'hitunglaci'].indexOf(this.s.screen) >= 0) this.renderContent(true);
   }
   terimaLaporan(d) {
     const L = this.s.lap; L.d = d; L.err = null;
     if (L.fisik === '' && d.laporan) { L.fisik = d.laporan.kasFisik; L.alasan = d.laporan.alasan || ''; }
-  }
-  statusLap(el, st) {
-    const m = { Tersimpan: ['is-green', 'Tersimpan'], Belum: ['is-gray', 'Belum disimpan'], Dibuka: ['is-orange', 'Sedang diubah'], 'Minta diubah': ['is-orange', 'Minta diubah'], 'Cek ulang': ['is-red', 'Cek ulang'] }[st] || ['is-gray', st];
-    return el.createSpan({ cls: 'docu-badge ' + m[0], text: m[1] });
-  }
-  bannerLaporan(el) {
-    const d = this.s.data, l = d.laporan; if (!l) return;
-    const today = d.tanggalServer || this.lapHari(), hi = l.hari.find((x) => x.tanggal === today) || { status: 'Belum', transaksi: 0 };
-    const b = el.createDiv({ cls: 'docu-lh-banner' });
-    const t = b.createDiv({ cls: 'docu-grow' });
-    if (!l.awal) {
-      t.createDiv({ cls: 'docu-strong', text: 'Laporan Harian' });
-      t.createDiv({ cls: 'docu-muted', text: this.isOwner() ? 'Isi data awal dulu: tanggal mulai, uang di laci, dan stok.' : 'Owner perlu mengisi data awal dulu.' });
-      if (this.isOwner()) this.btn(b, 'Isi data awal', 'pencil', () => this.go('dataawal'), 'docu-btn is-primary'); else this.btn(b, 'Buka', 'file-text', () => this.bukaLaporan(), 'docu-btn');
-      return;
-    }
-    const belum = l.belum;
-    t.createDiv({ cls: 'docu-strong', text: hi.status === 'Tersimpan' ? 'Laporan hari ini sudah disimpan' : 'Laporan hari ini belum disimpan' });
-    t.createDiv({ cls: 'docu-muted', text: hi.transaksi + ' catatan hari ini' + (belum ? ' · ' + belum + ' hari sebelumnya perlu dicek' : '') });
-    this.btn(b, 'Buka laporan', 'file-text', () => this.bukaLaporan(), 'docu-btn is-primary');
-    if (!this.wide) return;
-    const r = el.createDiv({ cls: 'docu-lh-7' });
-    l.hari.forEach((x) => { const k = r.createEl('button', { cls: 'docu-lh-hari' }); k.createDiv({ cls: 'docu-strong', text: x.tanggal.slice(8) + '-' + x.tanggal.slice(5, 7) }); this.statusLap(k, x.status); k.onclick = () => this.bukaLaporan(x.tanggal); });
-  }
-
-  scrLaporanHarian(c) {
-    const own = this.isOwner(), L = this.s.lap, tgl = this.s.lapTgl || this.lapHari();
-    this.appBar(c, 'Laporan Harian', (a) => {
-      this.btn(a, 'Laporan lama', 'history', () => this.go('laporanlama'));
-      if (own) this.btn(a, 'Data awal', 'sliders-horizontal', () => this.go('dataawal'));
-      if (this.wide) this.btn(a, 'Daftar barang', 'package', () => this.go('stok', { stokFilter: 'semua' }));
-      this.btn(a, 'Lihat laporan jadi', 'printer', () => { if (L && L.d) this.laporanJadi(L.d); }, this.wide ? 'docu-btn is-primary-soft' : 'docu-btn');
-    });
-    const body = c.createDiv({ cls: 'docu-pad' });
-    const bar = body.createDiv({ cls: 'docu-lh-tgl' });
-    const pindah = (t) => { if (t && t <= this.lapHari()) { this.s.lapTgl = t; this.s.lap = null; this.renderContent(); this.muatLaporan(true); } };
-    const pv = bar.createEl('button', { cls: 'docu-btn is-icon', attr: { 'aria-label': 'Hari sebelumnya' } }); ic(pv, 'chevron-left'); pv.onclick = () => pindah(addDays(tgl, -1));
-    const di = bar.createEl('input', { type: 'date', attr: { max: this.lapHari(), 'aria-label': 'Tanggal laporan' } }); di.value = tgl; di.onchange = () => pindah(di.value);
-    const nx = bar.createEl('button', { cls: 'docu-btn is-icon', attr: { 'aria-label': 'Hari berikutnya' } }); ic(nx, 'chevron-right'); nx.disabled = tgl >= this.lapHari(); nx.onclick = () => pindah(addDays(tgl, 1));
-    bar.createSpan({ cls: 'docu-strong docu-lh-hr', text: fmtYmd(tgl) });
-    if (L && L.d) this.statusLap(bar, L.d.status);
-    if (own && this.s.cabang === 'SEMUA') {
-      const sel = bar.createEl('select', { cls: 'dropdown', attr: { 'aria-label': 'Cabang' } }); this.s.data.cabangList.forEach((x) => { const o = sel.createEl('option', { text: 'Cabang ' + x }); o.value = x; });
-      sel.value = this.lapCab(); sel.onchange = () => { this.s.lapCabang = sel.value; this.s.lap = null; this.renderContent(); this.muatLaporan(true); };
-    } else bar.createSpan({ cls: 'docu-muted', text: 'Cabang ' + this.lapCab() });
-    if (!L || (!L.d && !L.err)) { body.createDiv({ cls: 'docu-spinner' }); return; }
-    if (L.err) { const e = this.empty(body, L.err, 'triangle-alert'); if (own) this.btn(e, 'Buka Data awal', 'sliders-horizontal', () => this.go('dataawal')); return; }
-    this.pesanLaporan(body, L);
-    const kolom = body.createDiv({ cls: 'docu-lh-kolom' }), kiri = kolom.createDiv({ cls: 'docu-lh-kiri' }), kanan = kolom.createDiv({ cls: 'docu-lh-kanan' });
-    this.lapSek().forEach((s) => this.gambarSek(kiri, L, s));
-    this.panelKas(kanan, L); this.panelLaci(this.wide ? kanan : kolom, L); this.panelStok(kanan, L);
-  }
-  pesanLaporan(el, L) {
-    const d = L.d, own = this.isOwner(), box = el.createDiv({ cls: 'docu-lh-pesan' });
-    const pesan = (cls, icon, teks, tombol) => {
-      const a = box.createDiv({ cls: 'docu-alert is-static ' + cls }); ic(a.createSpan(), icon); a.createSpan({ text: teks });
-      (tombol || []).forEach((t) => this.btn(a, t[0], t[1], t[2], 'docu-btn is-small' + (t[3] ? ' ' + t[3] : '')));
-    };
-    if (!d.awal) pesan('is-warn', 'info', own ? 'Data awal belum diisi. Isi tanggal mulai, uang di laci, dan stok supaya hitungannya benar.' : 'Data awal belum diisi oleh Owner, jadi saldo dan stok bisa belum benar.', own ? [['Isi data awal', 'pencil', () => this.go('dataawal'), 'is-primary']] : []);
-    const st = d.laporan && d.laporan.status;
-    const ubah = own ? ['Ubah laporan', 'pencil', () => this.mintaBuka(d)] : ['Ajukan perubahan', 'send', () => this.mintaBuka(d)];
-    if (d.status === 'Cek ulang') pesan('is-warn', 'triangle-alert', 'Hitungan laporan ini berubah sejak disimpan. Saldo sekarang ' + this.money(d.kas.akhir) + ', waktu disimpan ' + this.money(d.laporan.kasSistem) + '. Periksa, lalu simpan ulang.', [ubah]);
-    else if (st === 'Tersimpan') pesan('is-info', 'lock', 'Disimpan oleh ' + d.laporan.namaUser + ', ' + fmtWaktu(d.laporan.disimpan, this.off()) + (d.laporan.selisih ? '. Selisih laci ' + this.money(d.laporan.selisih) + ': ' + d.laporan.alasan : ''), [ubah]);
-    else if (st === 'Minta diubah') {
-      const h = d.laporan.riwayat[d.laporan.riwayat.length - 1] || {};
-      pesan('is-warn', 'info', (h.user || 'Admin') + ' minta mengubah laporan ini: ' + (h.alasan || '-'), own ? [['Izinkan', 'check', async () => { await this.aksiLap('bukaLaporan', { alasan: h.alasan }); }, 'is-primary'], ['Tolak', 'x', async () => { await this.aksiLap('bukaLaporan', { tolak: true }); }]] : []);
-    } else if (st === 'Dibuka') pesan('is-warn', 'pencil', 'Laporan ini sedang diubah. Hari berikutnya ikut dihitung ulang. Setelah selesai, simpan laporan lagi.');
-    if (L.dampak) pesan('is-info', 'info', L.dampak);
-    if (d.kemarinBelum && d.status === 'Belum') pesan('is-warn', 'calendar', 'Laporan hari sebelumnya belum disimpan.', [['Buka', 'chevron-left', () => this.bukaLaporan(addDays(d.tanggal, -1))]]);
-  }
-  async aksiLap(aksi, p) {
-    const L = this.s.lap;
-    try { await this.p.api.call(aksi, Object.assign({ cabang: L.cab, tanggal: L.tgl }, p)); await this.muatLaporan(true); this.refresh(false, true); } catch (e) { new Notice(e.message, 7000); }
-  }
-  mintaBuka(d) {
-    const own = this.isOwner();
-    new ConfirmModal(this.app, own ? 'Ubah laporan ' + fmtYmd(d.tanggal) + '?' : 'Ajukan perubahan ke Owner?', own ? 'Saldo dan stok hari-hari berikutnya ikut dihitung ulang. Semua perubahan dicatat.' : 'Laporan yang sudah disimpan hanya bisa diubah setelah diizinkan Owner.',
-      own ? 'Buka untuk diubah' : 'Ajukan', async (al) => { await this.aksiLap(own ? 'bukaLaporan' : 'ajukanUbahLaporan', { alasan: al }); }, false, true).open();
+    this.sinkronBaris(L);
   }
   lapTerkunci(d) { return !!(d.laporan && d.laporan.status !== 'Dibuka'); }
-  lapSek() {
-    return [
-      { key: 'penjualan', judul: 'Penjualan', tambah: 'Tambah penjualan', icon: 'shopping-cart', jenis: ['PENJUALAN'], kosong: 'Belum ada penjualan.' },
-      { key: 'bayarKredit', judul: 'Pembayaran kredit', tambah: 'Tambah pembayaran kredit', icon: 'credit-card', jenis: ['CICILAN'], kosong: 'Belum ada pembayaran kredit.' },
-      { key: 'masuk', judul: 'Barang masuk', tambah: 'Tambah barang masuk', icon: 'package-plus', jenis: ['BARANG_MASUK'], kosong: 'Tidak ada barang masuk.' },
-      { key: 'uang', judul: 'Uang keluar dan setor bank', tambah: 'Tambah uang keluar atau setoran', icon: 'receipt', jenis: ['PENGELUARAN', 'KASBON', 'TRANSFER_KAS', 'UANG_MASUK', 'UANG_KELUAR', 'GAJI', 'DP_PESANAN', 'REFUND_DP', 'OPNAME_KAS'], kosong: 'Belum ada uang keluar.' },
-      { key: 'lain', judul: 'Perubahan stok lain', jenis: ['RUSAK', 'MUTASI', 'PENYESUAIAN'], icon: 'package-x' }
-    ];
+
+  /* ---------- potongan tampilan ---------- */
+  nn(n) { return this.hide() ? '••••••' : angkaMin(n); }
+  kartu(el, judul, cls) { const p = el.createDiv({ cls: 'dz-kartu' + (cls ? ' ' + cls : '') }); if (judul) p.createDiv({ cls: 'dz-h2', text: judul }); return p; }
+  baris2(el, a, b, cls) { const r = el.createDiv({ cls: 'dz-brs' + (cls ? ' ' + cls : '') }); r.createSpan({ text: a }); r.createSpan({ text: b }); return r; }
+  tmb(el, teks, cls, fn) { const b = el.createEl('button', { cls: 'dz-b ' + cls, text: teks, attr: { type: 'button' } }); b.onclick = (e) => { e.stopPropagation(); fn(b); }; return b; }
+  label(el, teks, cls) { const l = el.createEl('label', { cls: 'dz-lab' + (cls ? ' ' + cls : '') }); l.createSpan({ text: teks }); return l; }
+  inTeks(el, nilai, ubah, opt) {
+    opt = opt || {}; const i = el.createEl('input', { cls: 'dz-in' + (opt.cls ? ' ' + opt.cls : ''), type: opt.type || 'text', attr: { placeholder: opt.ph || '' } }); if (opt.aria) i.setAttr('aria-label', opt.aria);
+    i.value = nilai === undefined || nilai === null ? '' : nilai;
+    if (opt.saran) { const dl = el.createEl('datalist'); dl.id = 'dz' + Math.random().toString(36).slice(2, 9); i.setAttr('list', dl.id); opt.saran.forEach((x) => { dl.createEl('option').value = x; }); }
+    i.oninput = () => ubah(i.value); return i;
+  }
+  /* angka dengan titik ribuan; '' = belum diisi */
+  inAngka(el, nilai, ubah, opt) {
+    opt = opt || {}; const i = el.createEl('input', { cls: 'dz-in' + (opt.cls ? ' ' + opt.cls : ''), type: 'text', attr: { inputmode: 'numeric', placeholder: opt.ph === undefined ? '0' : opt.ph } }); if (opt.aria) i.setAttr('aria-label', opt.aria);
+    if (opt.saran && opt.saran.length) { const dl = el.createEl('datalist'); dl.id = 'dz' + Math.random().toString(36).slice(2, 9); i.setAttr('list', dl.id); opt.saran.forEach((x) => { const o = dl.createEl('option', { text: x[0] }); o.value = angka(x[1]); }); }
+    i.value = nilai === '' || nilai === undefined || nilai === null || (!nilai && !opt.nol) ? '' : angka(nilai);
+    i.oninput = () => { const a = i.value.replace(/\D/g, ''), n = a === '' ? '' : Number(a); i.value = a === '' ? '' : angka(n); ubah(n); }; return i;
+  }
+  inPilih(el, ops, nilai, ubah, opt) { opt = opt || {}; const s = el.createEl('select', { cls: 'dz-in dropdown' + (opt.cls ? ' ' + opt.cls : '') }); if (opt.aria) s.setAttr('aria-label', opt.aria); ops.forEach((o) => { const e = s.createEl('option', { text: Array.isArray(o) ? o[1] : o }); e.value = Array.isArray(o) ? o[0] : o; }); s.value = nilai === undefined || nilai === null ? '' : nilai; s.onchange = () => ubah(s.value); return s; }
+  lencana(el, st) { const m = { Tersimpan: ['ok', 'Tersimpan'], Belum: ['kuning', 'Belum disimpan'], Dibuka: ['biru', 'Sedang diubah'], 'Minta diubah': ['kuning', 'Minta diubah'], 'Cek ulang': ['merah', 'Cek ulang'], Lunas: ['ok', 'Lunas'], 'Belum lunas': ['kuning', 'Belum lunas'] }[st] || ['kuning', st]; return el.createSpan({ cls: 'dz-lencana is-' + m[0], text: m[1] }); }
+  tunggu(body, x) { if (!x) { body.createDiv({ cls: 'docu-spinner' }); return true; } if (x.err) { this.empty(body, x.err, 'triangle-alert'); return true; } return false; }
+
+  /* ---------- beranda ---------- */
+  bannerLaporan(el) {
+    const d = this.s.data, l = d.laporan; if (!l) return;
+    const today = d.tanggalServer || this.lapHari(), hi = l.hari.find((x) => x.tanggal === today) || { status: 'Belum', transaksi: 0 }, own = this.isOwner();
+    const b = el.createDiv({ cls: 'dz-hijau' }), t = b.createDiv();
+    const isi = !l.awal && own ? ['Laporan Harian belum dimulai', 'Isi tanggal mulai, uang di laci, dan stok awal dulu.', 'Isi data awal', () => this.go('dataawal')]
+      : !l.awal ? ['Laporan Harian', 'Data awal belum diisi oleh Owner.', 'Buka laporan', () => this.bukaLaporan()]
+        : [hi.status === 'Tersimpan' ? 'Laporan hari ini sudah disimpan' : 'Laporan hari ini belum disimpan', (hi.transaksi ? hi.transaksi + ' catatan sudah masuk.' : 'Belum ada catatan hari ini.') + (l.belum ? ' ' + l.belum + ' hari sebelumnya belum disimpan.' : hi.status !== 'Tersimpan' && hi.transaksi ? ' Tinggal hitung uang di laci.' : ''), this.wide ? 'Buka Laporan Harian' : 'Buka laporan', () => this.bukaLaporan()];
+    t.createDiv({ cls: 'dz-hijau-j', text: isi[0] }); t.createDiv({ text: isi[1] }); this.tmb(b, isi[2], 'is-putih', isi[3]);
+  }
+  angkaHariIni() {
+    const d = this.s.data, tx = (d.transaksiHariIni || []), pj = tx.filter((t) => t.jenis === 'PENJUALAN'), kr = pj.filter((t) => t.metode === 'Kredit'), jml = (l) => l.reduce((a, t) => a + (t.nominal || 0), 0);
+    const st = tx.filter((t) => t.jenis === 'TRANSFER_KAS' && t.kategori === 'Setor ke Rekening'), kb = tx.filter((t) => t.jenis === 'KASBON');
+    return { pcs: pj.reduce((a, t) => a + ((t.detail && t.detail.lines) || []).reduce((x, l) => x + Number(l.qty), 0), 0), kredit: jml(kr), orang: new Set(kr.map((t) => t.ref)).size, setor: jml(st), kasbon: jml(kb) };
+  }
+  berandaLebar(c) {
+    const d = this.s.data, sm = d.summary, h = this.angkaHariIni();
+    this.appBar(c, 'Beranda', (a) => this.tmb(a, 'Kasir', 'is-utama', () => new KasirModal(this.app, this).open()), tglPanjang(d.tanggalServer || this.lapHari()));
+    const body = c.createDiv({ cls: 'dz-isi' });
+    this.bannerLaporan(body);
+    const g = body.createDiv({ cls: 'dz-angka' });
+    [['Penjualan hari ini', sm.omzetHariIni, h.pcs + ' barang', () => this.chip('pesanan')], ['Kas laci', sm.kasLaci, h.setor ? 'Setelah setor ' + this.nn(h.setor) : 'Uang tunai di laci', () => this.go('kaskecil')],
+      ['Kredit baru', h.kredit, h.orang + ' pelanggan', () => this.go('kredit')], ['Pengeluaran', sm.pengeluaranHariIni, h.kasbon ? 'Belum termasuk kasbon ' + this.nn(h.kasbon) : 'Hari ini', () => this.go('pengeluaran')]].forEach((x) => {
+      const k = g.createDiv({ cls: 'dz-kartu is-klik' }); k.createDiv({ cls: 'dz-redup', text: x[0] }); k.createDiv({ cls: 'dz-besar', text: this.nn(x[1]) }); k.createDiv({ cls: 'dz-kecil', text: x[2] }); k.onclick = x[3];
+    });
+    if (d.laporan) {
+      const k = this.kartu(body, 'Laporan 7 hari terakhir'), r = k.createDiv({ cls: 'dz-7' });
+      d.laporan.hari.forEach((x) => { const b = r.createEl('button', { cls: 'dz-hari is-' + (x.status === 'Tersimpan' ? 'ok' : x.status === 'Cek ulang' ? 'merah' : 'kuning') }); b.createDiv({ cls: 'dz-tebal', text: tglPendek(x.tanggal) }); b.createDiv({ cls: 'dz-kecil', text: x.status }); b.onclick = () => this.bukaLaporan(x.tanggal); });
+    }
+    const al = this.daftarPeringatan();
+    if (al.length) { const k = this.kartu(body, 'Perlu perhatian'); al.forEach((x) => { const r = k.createDiv({ cls: 'dz-brs is-klik' }); r.createSpan({ text: x[1] }); r.createSpan({ cls: 'dz-hj', text: 'Lihat' }); r.onclick = x[2]; }); }
+    const m = body.createDiv(); m.createDiv({ cls: 'dz-h2', text: 'Menu utama' }); const mg = m.createDiv({ cls: 'dz-menu' });
+    [['Laporan Harian', () => this.bukaLaporan()], ['Penjualan', () => new KasirModal(this.app, this).open()], ['Barang Masuk', () => this.formBarangMasuk()], ['Pengeluaran Harian', () => this.go('pengeluaran')], ['Kredit (Piutang)', () => this.go('kredit')], ['Kas Kecil (Laci)', () => this.go('kaskecil')], ['Stok Barang', () => this.go('stok')], ['Riwayat', () => this.go('riwayat')]]
+      .forEach((x, i) => { const b = mg.createEl('button', { cls: 'dz-menu-b' + (i ? '' : ' is-hijau'), text: x[0] }); b.onclick = x[1]; });
+    return body;
+  }
+
+  /* ---------- laporan harian ---------- */
+  subTanggal(el) {
+    const tgl = this.s.lapTgl || this.lapHari(), pindah = (t) => { if (t && t <= this.lapHari()) { this.s.lapTgl = t; this.s.lap = null; this.renderContent(); this.muatLaporan(true); } };
+    const w = el.createDiv({ cls: 'dz-tgl' });
+    const p = w.createEl('button', { cls: 'dz-pn', attr: { 'aria-label': 'Hari sebelumnya' } }); ic(p, 'chevron-left'); p.onclick = () => pindah(addDays(tgl, -1));
+    const t = w.createEl('label', { cls: 'dz-tgl-t' }); t.createSpan({ text: tglPanjang(tgl) });
+    const i = t.createEl('input', { type: 'date', attr: { max: this.lapHari(), 'aria-label': 'Pilih tanggal laporan' } }); i.value = tgl; i.onchange = () => pindah(i.value); t.onclick = () => { try { i.showPicker(); } catch (e) { /* perangkat lama */ } };
+    const n = w.createEl('button', { cls: 'dz-pn', attr: { 'aria-label': 'Hari berikutnya' } }); ic(n, 'chevron-right'); n.disabled = tgl >= this.lapHari(); n.onclick = () => pindah(addDays(tgl, 1));
+    if (this.isOwner() && this.s.cabang === 'SEMUA') this.inPilih(w, this.s.data.cabangList.map((x) => [x, 'Cabang ' + x]), this.lapCab(), (x) => { this.s.lapCabang = x; this.s.lap = null; this.renderContent(); this.muatLaporan(true); }, { aria: 'Cabang', cls: 'is-pendek' });
+  }
+  scrLaporanHarian(c) {
+    const L = this.s.lap, siap = L && L.d;
+    this.appBar(c, 'Laporan Harian', (a) => {
+      if (this.wide) {
+        this.tmb(a, 'Laporan lama', 'is-biasa', () => this.go('laporanlama', { lamaTgl: this.s.lapTgl })); this.tmb(a, 'Daftar barang', 'is-biasa', () => this.go('daftarbarang')); this.tmb(a, 'Lihat laporan jadi', 'is-biasa', () => { if (siap) this.laporanJadi(this.s.lap.d); });
+        if (siap && (!this.lapTerkunci(L.d) || L.d.status === 'Cek ulang')) this.tmb(a, L.d.laporan ? 'Simpan ulang laporan' : 'Simpan laporan', 'is-utama', (b) => this.simpanLap(b));
+      } else { this.btn(a, '', 'history', () => this.go('laporanlama', { lamaTgl: '' }), 'docu-icon-btn'); this.btn(a, '', 'printer', () => { if (siap) this.laporanJadi(this.s.lap.d); }, 'docu-icon-btn'); }
+    }, (el) => this.subTanggal(el));
+    const body = c.createDiv({ cls: 'dz-isi' });
+    if (this.tunggu(body, L && (L.d || L.err) ? (L.err ? { err: L.err } : L.d) : null)) return;
+    const d = L.d; this.pesanLaporan(body, L);
+    if (!this.wide) { this.laporanHP(body, L); return; }
+    const k = body.createDiv({ cls: 'dz-kolom' }), kiri = k.createDiv({ cls: 'dz-kol' }); L.kanan = k.createDiv({ cls: 'dz-kol' });
+    const kunci = this.lapTerkunci(d), awal = L.baris;
+    /* penjualan */
+    const pj = this.kartu(kiri), ph = pj.createDiv({ cls: 'dz-kepala' }); ph.createDiv({ cls: 'dz-h2', text: 'Penjualan' }); const tk = ph.createDiv({ cls: 'dz-15' }); tk.createSpan({ text: 'Total keluar ' }); tk.createEl('strong', { text: d.keluar + ' barang' });
+    const list = d.transaksi.filter((t) => t.jenis === 'PENJUALAN');
+    list.forEach((t) => {
+      const D = L.isian && L.isian.id === t.id ? L.isian : null, b = this.barisLap(t), w = pj.createDiv({ cls: 'dz-jual' }), r = w.createDiv({ cls: 'dz-jual-r' });
+      const x = r.createDiv({ cls: 'docu-grow' }); x.createDiv({ cls: 'dz-15 dz-tebal', text: b[0] }); x.createDiv({ cls: 'dz-redup', text: b[1] }); r.createDiv({ cls: 'dz-15 dz-tebal dz-num', text: this.nn(t.nominal) });
+      if (kunci || (t.detail || {}).pesananId) this.tmb(r, 'Lihat', 'is-link', () => this.detailTx(t)); else this.tmb(r, D ? 'Tutup' : 'Ubah', 'is-link', () => { if (D) this.tutupIsian(); else this.bukaIsian('penjualan', t); });
+      if (D) this.formJual(w.createDiv({ cls: 'dz-abu' }), D);
+    });
+    if (!list.length && !(L.isian && !L.isian.id)) pj.createDiv({ cls: 'dz-redup', text: 'Belum ada penjualan.' });
+    if (L.isian && !L.isian.id && L.isian.sek === 'penjualan') this.formJual(pj.createDiv({ cls: 'dz-abu' }), L.isian);
+    else if (!kunci) this.tmb(pj.createDiv(), 'Tambah penjualan', 'is-lembut', () => this.bukaIsian('penjualan')).dataset.sek = 'penjualan';
+    /* baris isian langsung */
+    const tambah = (p, sek, teks) => { if (!kunci) this.tmb(p, teks, 'is-lembut', () => { const r = { sek: sek, id: '', v: this.isianKosong(sek) }; awal[sek].push(r); this.renderContent(true); const e = r.el && r.el.querySelector('select,input'); if (e) e.focus(); }).dataset.sek = sek; };
+    const by = this.kartu(kiri, 'Pembayaran kredit', 'is-10'); if (!awal.bayarKredit.length) by.createDiv({ cls: 'dz-redup', text: 'Belum ada pembayaran kredit.' }); awal.bayarKredit.forEach((r) => this.barisIsian(by, L, r, kunci)); tambah(by.createDiv(), 'bayarKredit', 'Tambah pembayaran kredit');
+    const ms = this.kartu(kiri, '', 'is-10'), mh = ms.createDiv({ cls: 'dz-kepala' }); mh.createDiv({ cls: 'dz-h2', text: 'Barang masuk' }); tambah(mh, 'masuk', 'Tambah barang masuk'); if (!awal.masuk.length) ms.createDiv({ cls: 'dz-redup', text: 'Tidak ada barang masuk.' }); awal.masuk.forEach((r) => this.barisIsian(ms, L, r, kunci));
+    const ug = this.kartu(kiri, 'Uang keluar dan setor bank', 'is-8'); awal.uang.forEach((r) => this.barisIsian(ug, L, r, kunci));
+    this.uangLain(ug, d); if (!awal.uang.length) ug.createDiv({ cls: 'dz-redup', text: 'Belum ada uang keluar.' }); tambah(ug.createDiv(), 'uang', 'Tambah uang keluar atau setoran');
+    this.stokLain(kiri, d);
+    this.gambarKanan(L);
+  }
+  uangLain(el, d) {
+    d.transaksi.filter((t) => ['UANG_KELUAR', 'GAJI', 'DP_PESANAN', 'REFUND_DP', 'OPNAME_KAS'].indexOf(t.jenis) >= 0 || (t.jenis === 'TRANSFER_KAS' && t.kategori !== 'Setor ke Rekening')).forEach((t) => { const b = this.barisLap(t); this.baris2(el, b[0] + (b[1] && b[1] !== b[0] ? ', ' + b[1] : ''), b[2] === null ? '••••' : this.nn(b[2]), 'is-klik').onclick = () => this.detailTx(t); });
+    d.kasbonMenunggu.forEach((k) => { const r = this.baris2(el, 'Kasbon ' + k.nama + ', menunggu persetujuan Owner', this.nn(k.nominal)); if (this.isOwner()) { r.addClass('is-klik'); r.onclick = () => this.go('kasbon', { kasbonTab: 'kasbon' }); } });
+  }
+  stokLain(el, d) { const l = d.transaksi.filter((t) => ['RUSAK', 'MUTASI', 'PENYESUAIAN'].indexOf(t.jenis) >= 0); if (!l.length) return; const k = this.kartu(el, 'Perubahan stok lain'); l.forEach((t) => { this.baris2(k, t.deskripsi, (JENIS[t.jenis] || {}).label, 'is-klik').onclick = () => this.detailTx(t); }); }
+  pesanLaporan(el, L) {
+    const d = L.d, own = this.isOwner(), st = d.laporan && d.laporan.status, tp = tglPendek(d.tanggal);
+    const kotak = (cls, teks, tombol) => { const b = el.createDiv({ cls: 'dz-pesan is-' + cls }); b.createDiv({ cls: 'docu-grow', text: teks }); (tombol || []).forEach((t) => this.tmb(b, t[0], t[2] || 'is-biasa', t[1])); };
+    const ubah = [own ? 'Ubah laporan' : 'Ajukan perubahan', () => this.go('laporanlama', { lamaTgl: d.tanggal })];
+    if (!d.awal) kotak('kuning', own ? 'Data awal belum diisi. Isi tanggal mulai, uang di laci, dan stok supaya hitungannya benar.' : 'Data awal belum diisi oleh Owner, jadi saldo dan stok bisa belum benar.', own ? [['Isi data awal', () => this.go('dataawal'), 'is-utama']] : []);
+    if (d.status === 'Cek ulang') kotak('kuning', 'Hitungan laporan ini berubah sejak disimpan. Saldo sekarang ' + this.nn(d.kas.akhir) + ', waktu disimpan ' + this.nn(d.laporan.kasSistem) + '. Periksa, lalu simpan ulang.', [ubah]);
+    else if (st === 'Tersimpan') kotak('ok', 'Tersimpan oleh ' + d.laporan.namaUser + ', ' + fmtWaktu(d.laporan.disimpan, this.off()) + '.', [ubah]);
+    else if (st === 'Minta diubah') kotak('kuning', 'Admin minta mengubah laporan ini.', [[own ? 'Lihat permintaan' : 'Lihat', () => this.go('laporanlama', { lamaTgl: d.tanggal })]]);
+    else if (st === 'Dibuka') kotak('biru', 'Laporan ' + tp + ' sedang diubah. ' + (L.dampak || 'Hari berikutnya ikut dihitung ulang.') + ' Setelah selesai, simpan ulang laporan ini.');
+    else if (d.kemarinBelum) kotak('kuning', 'Laporan hari sebelumnya belum disimpan.', [['Buka ' + tglPendek(addDays(d.tanggal, -1)), () => this.bukaLaporan(addDays(d.tanggal, -1))]]);
+    else if (d.awal && this.wide) el.createDiv({ cls: 'dz-status', text: d.tanggal === d.awal.tanggal ? 'Stok awal dan saldo awal terisi dari data awal.' : 'Stok awal dan saldo awal terisi dari laporan ' + tglPendek(addDays(d.tanggal, -1)) + '.' });
   }
   /* isi satu baris catatan: judul, rincian, jumlah */
   barisLap(t) {
     const x = t.detail || {}, m = String(t.metode || '');
-    if (t.jenis === 'PENJUALAN') { const n = (x.lines || []).reduce((a, l) => a + Number(l.qty), 0); return [(t.ref && t.ref !== 'Pelanggan Umum' ? t.ref : 'Umum') + ', ' + m.toLowerCase(), (x.lines || []).map((l) => l.nama + ' ' + l.qty).join(', ') + ' · ' + n + ' barang' + (x.alasanHarga ? ' · harga: ' + x.alasanHarga : ''), t.nominal, m === 'Kredit' ? 'is-red' : '']; }
-    if (t.jenis === 'CICILAN') return [t.ref, (x.tanggalKredit ? 'Kredit ' + tglPendek(x.tanggalKredit) + ' · ' : '') + (m === 'Kas Laci' ? 'tunai' : 'transfer'), t.nominal, ''];
-    if (t.jenis === 'BARANG_MASUK') return [x.nama + ' ' + x.qty, x.supplier || '', null, ''];
-    if (['RUSAK', 'MUTASI', 'PENYESUAIAN'].indexOf(t.jenis) >= 0) return [(JENIS[t.jenis] || {}).label, t.deskripsi, null, ''];
+    if (t.jenis === 'PENJUALAN') return [(t.ref && t.ref !== 'Pelanggan Umum' ? t.ref : 'Umum') + ', ' + m.toLowerCase(), (x.lines || []).map((l) => l.nama + ' ' + l.qty).join(', ') + (x.alasanHarga ? '. Harga khusus: ' + x.alasanHarga : ''), t.nominal];
+    if (t.jenis === 'CICILAN') return [t.ref + ', ' + (m === 'Kas Laci' ? 'tunai' : 'transfer'), x.tanggalKredit ? 'Kredit ' + tglPendek(x.tanggalKredit) : '', t.nominal];
+    if (t.jenis === 'BARANG_MASUK') return [x.nama || t.deskripsi, x.supplier || 'Barang masuk', null, x.qty];
+    if (['RUSAK', 'MUTASI', 'PENYESUAIAN'].indexOf(t.jenis) >= 0) return [(JENIS[t.jenis] || {}).label, t.deskripsi, null];
     const plus = ['UANG_MASUK', 'DP_PESANAN'].indexOf(t.jenis) >= 0 || (t.jenis === 'TRANSFER_KAS' && t.kategori !== 'Setor ke Rekening') || (t.jenis === 'OPNAME_KAS' && t.kategori === 'Lebih');
     const lab = t.jenis === 'TRANSFER_KAS' ? (plus ? 'Isi kas laci' : 'Setor bank') : (JENIS[t.jenis] || {}).label.replace(' Harian', '');
-    return [t.deskripsi || lab, lab + (t.jenis === 'PENGELUARAN' && t.kategori && t.kategori !== t.deskripsi ? ' · ' + t.kategori : '') + (m && m !== 'Kas Laci' && t.jenis !== 'TRANSFER_KAS' ? ' · ' + m : ''), t.nominal === null ? null : plus ? t.nominal : -t.nominal, ''];
+    return [t.deskripsi || lab, lab + (m && m !== 'Kas Laci' && t.jenis !== 'TRANSFER_KAS' ? ', lewat rekening' : ''), t.nominal === null ? null : plus ? t.nominal : -t.nominal];
   }
-  gambarSek(el, L, s) {
-    const d = L.d, list = d.transaksi.filter((t) => s.jenis.indexOf(t.jenis) >= 0), kunci = this.lapTerkunci(d);
-    if (!s.tambah && !list.length) return;
-    const p = el.createDiv({ cls: 'docu-panel docu-lh-sek' });
-    const h = p.createDiv({ cls: 'docu-lh-head' }); ic(h.createSpan({ cls: 'docu-lh-ic' }), s.icon); h.createSpan({ cls: 'docu-strong docu-grow', text: s.judul });
-    if (s.key === 'penjualan') h.createSpan({ cls: 'docu-muted', text: 'Total keluar ' + d.keluar + ' barang' });
-    const isian = L.isian;
-    list.forEach((t) => {
-      const b = this.barisLap(t), bisa = !kunci && ['PENJUALAN', 'BARANG_MASUK', 'CICILAN', 'PENGELUARAN', 'UANG_MASUK', 'UANG_KELUAR', 'KASBON', 'TRANSFER_KAS'].indexOf(t.jenis) >= 0 && !(t.detail || {}).pesananId;
-      if (this.wide && isian && isian.id === t.id) { this.isianLap(p.createDiv({ cls: 'docu-lh-isian' }), isian, () => this.tutupIsian()); return; }
-      const r = p.createDiv({ cls: 'docu-lh-baris' + (bisa ? ' is-bisa' : '') });
-      const x = r.createDiv({ cls: 'docu-grow' }); x.createDiv({ cls: 'docu-strong', text: b[0] }); if (b[1]) x.createDiv({ cls: 'docu-muted', text: b[1] });
-      if (b[2] !== null) r.createDiv({ cls: 'docu-lh-uang ' + b[3], text: this.money(b[2]) });
-      if (bisa) { const e = r.createEl('button', { cls: 'docu-icon-btn', attr: { 'aria-label': 'Ubah ' + b[0] } }); ic(e, 'pencil'); r.onclick = () => this.bukaIsian(s.key, t); } else r.onclick = () => this.detailTx(t);
-    });
-    if (s.key === 'uang') d.kasbonMenunggu.forEach((k) => {
-      const r = p.createDiv({ cls: 'docu-lh-baris' }); const x = r.createDiv({ cls: 'docu-grow' }); x.createDiv({ cls: 'docu-strong', text: 'Kasbon ' + k.nama }); x.createDiv({ cls: 'docu-muted', text: 'Menunggu persetujuan Owner, belum mengurangi kas' });
-      r.createDiv({ cls: 'docu-lh-uang', text: this.money(k.nominal) }); if (this.isOwner()) r.onclick = () => this.go('kasbon', { kasbonTab: 'kasbon' });
-    });
-    if (!s.tambah) return;
-    if (this.wide && isian && !isian.id && isian.sek === s.key) { this.isianLap(p.createDiv({ cls: 'docu-lh-isian' }), isian, () => this.tutupIsian()); return; }
-    if (!list.length && (kunci || this.wide)) p.createDiv({ cls: 'docu-muted docu-lh-kosong', text: s.kosong });
-    if (!kunci) { const b = this.btn(p, s.tambah, 'plus', () => this.bukaIsian(s.key), 'docu-lh-tambah'); b.dataset.sek = s.key; }
+
+  /* ---------- baris yang langsung tersimpan (laptop) ---------- */
+  isianKosong(sek) { return sek === 'bayarKredit' ? { piutangId: '', nominal: '', sumber: 'Rekening/QRIS' } : sek === 'masuk' ? { sku: '', qty: '', supplier: '' } : { j: 'pengeluaran', keterangan: '', karyawanId: '', nominal: '', kategori: '' }; }
+  isianDari(t) {
+    const x = t.detail || {}, tf = t.metode === 'Rekening/QRIS';
+    if (t.jenis === 'CICILAN') return { piutangId: x.piutangId, nominal: t.nominal, sumber: t.metode };
+    if (t.jenis === 'BARANG_MASUK') return { sku: x.sku, qty: x.qty, supplier: x.supplier || '' };
+    const j = t.jenis === 'KASBON' ? 'kasbon' : t.jenis === 'TRANSFER_KAS' ? 'setor' : t.jenis === 'UANG_MASUK' ? (tf ? 'uangMasukTf' : 'uangMasuk') : tf ? 'pengeluaranTf' : 'pengeluaran';
+    return { j: j, keterangan: j === 'setor' ? String(t.deskripsi || '').replace(/^Setor (ke Rekening)?\s*/i, '') : j === 'kasbon' ? '' : t.deskripsi, karyawanId: x.karyawanId || '', nominal: t.nominal, kategori: t.jenis === 'PENGELUARAN' ? t.kategori : '' };
   }
-  tutupIsian() { if (this.s.lap) this.s.lap.isian = null; this.renderContent(true); }
-  bukaIsian(sek, t) {
-    const L = this.s.lap, x = t ? t.detail || {} : {};
-    const D = { sek: sek, id: t ? t.id : '', jenis: sek === 'uang' ? 'pengeluaran' : sek, tx: t || null, v: {} };
-    if (sek === 'penjualan') D.v = t ? { nama: (x.pemesan && x.pemesan.nama) || (t.ref === 'Pelanggan Umum' ? '' : t.ref), wa: (x.pemesan && x.pemesan.wa) || '', metode: t.metode, diskon: x.diskon || 0, items: (x.lines || []).map((l) => ({ sku: l.sku, qty: l.qty, harga: l.harga })), alasanHarga: x.alasanHarga || '' } : { nama: '', metode: 'Tunai', diskon: 0, items: [{ sku: '', qty: '', harga: 0 }], alasanHarga: '' };
-    if (sek === 'bayarKredit') D.v = t ? { piutangId: x.piutangId, nominal: t.nominal, sumber: t.metode } : { piutangId: '', nominal: 0, sumber: 'Kas Laci' };
-    if (sek === 'masuk') D.v = t ? { sku: x.sku, qty: x.qty, supplier: x.supplier || '' } : { sku: '', qty: '', supplier: '' };
-    if (sek === 'uang') {
-      if (t) D.jenis = { KASBON: 'kasbon', TRANSFER_KAS: 'setor', UANG_MASUK: 'uangMasuk' }[t.jenis] || 'pengeluaran';
-      D.v = t ? { keterangan: D.jenis === 'setor' ? String(t.deskripsi || '').replace(/^Setor (ke Rekening)?\s*/i, '') : D.jenis === 'kasbon' ? '' : t.deskripsi, nominal: t.nominal, kategori: t.kategori, sumber: t.metode, karyawanId: x.karyawanId || '' } : { keterangan: '', nominal: 0, kategori: '', sumber: 'Kas Laci', karyawanId: '' };
+  sekDari(t) { return t.jenis === 'CICILAN' ? 'bayarKredit' : t.jenis === 'BARANG_MASUK' ? 'masuk' : ['PENGELUARAN', 'KASBON', 'UANG_MASUK'].indexOf(t.jenis) >= 0 || (t.jenis === 'TRANSFER_KAS' && t.kategori === 'Setor ke Rekening') ? 'uang' : ''; }
+  sinkronBaris(L) {
+    const B = L.baris = L.baris || {}; ['bayarKredit', 'masuk', 'uang'].forEach((s) => {
+      const tx = L.d.transaksi.filter((t) => this.sekDari(t) === s), lama = B[s] || [];
+      B[s] = lama.filter((r) => !r.id || tx.some((t) => t.id === r.id)); tx.forEach((t) => { const r = B[s].find((y) => y.id === t.id); if (r) r.tx = t; else { const v = this.isianDari(t); B[s].push({ sek: s, id: t.id, tx: t, v: v, simpan: JSON.stringify(v) }); } });
+    });
+  }
+  /* bentuk yang dikirim ke server */
+  dataIsian(r) {
+    const v = r.v; if (r.sek !== 'uang') return { jenis: r.sek, data: v };
+    const tf = /Tf$/.test(v.j), j = v.j.replace('Tf', '');
+    return { jenis: j, data: { keterangan: v.keterangan, karyawanId: v.karyawanId, nominal: v.nominal, sumber: tf ? 'Rekening/QRIS' : 'Kas Laci', kategori: j === 'pengeluaran' ? v.kategori || tebakKategori(v.keterangan, this.s.data.kategoriPengeluaran) : '' } };
+  }
+  opsiKredit(L, r) {
+    const sen = r.tx && r.tx.detail ? r.tx.detail.piutangId : '';
+    const l = L.d.piutang.map((x) => ({ id: x.id, nama: x.nama, tanggal: x.tanggal, lama: x.lama, sisa: x.sisa + (sen === x.id ? r.tx.nominal : 0) }));
+    if (sen && !l.some((x) => x.id === sen)) l.push({ id: sen, nama: r.tx.ref, tanggal: r.tx.detail.tanggalKredit || '', sisa: r.tx.nominal });
+    return l.sort((a, b) => a.nama.localeCompare(b.nama) || (a.tanggal > b.tanggal ? 1 : -1));
+  }
+  barisIsian(p, L, r, kunci) {
+    const w = p.createDiv(), b = w.createDiv({ cls: 'dz-baris' }), v = r.v, st = w.createDiv({ cls: 'dz-st' }); r.el = b;
+    const simpan = () => { if (r.hapus) return; /* jeda singkat: tulisan status tidak boleh menggeser tombol yang sedang diklik */ L.antre = (L.antre || Promise.resolve()).then(() => new Promise((f) => setTimeout(f, 200))).then(() => this.simpanBaris(L, r)); };
+    r.tampil = () => { st.setText(r.err || r.st || ''); st.className = 'dz-st' + (r.err ? ' is-bad' : r.proses ? ' is-redup' : ''); };
+    const lebar = (e, f) => { e.style.flex = f; return e; };
+    if (r.sek === 'bayarKredit') {
+      const l = this.opsiKredit(L, r), nama = (x) => x.nama + ', ' + (x.lama ? 'kredit lama ' : '') + tglPendek(x.tanggal) + ', sisa ' + angka(x.sisa); let nom;
+      const s = lebar(this.inPilih(b, [['', l.length ? 'Pilih kredit yang dibayar' : 'Tidak ada kredit yang belum lunas']].concat(l.map((x) => [x.id, nama(x)]), [['+', '+ Tambah kredit lama']]), v.piutangId, (x) => { if (x === '+') { s.value = v.piutangId; this.go('kreditlama'); return; } v.piutangId = x; const k = l.find((y) => y.id === x); if (k) { v.nominal = k.sisa; nom.value = angka(k.sisa); } simpan(); }, { aria: 'Kredit yang dibayar' }), '4 1 260px');
+      nom = lebar(this.inAngka(b, v.nominal, (n) => { v.nominal = n; }, { aria: 'Jumlah dibayar' }), '1 1 100px');
+      lebar(this.inPilih(b, [['Rekening/QRIS', 'Transfer'], ['Kas Laci', 'Tunai']], v.sumber, (x) => { v.sumber = x; simpan(); }, { aria: 'Diterima lewat' }), '1 1 112px');
+    } else if (r.sek === 'masuk') {
+      lebar(this.inPilih(b, [['', 'Pilih barang']].concat(this.s.data.barang.filter((x) => x.cabang === L.cab).map((x) => [x.sku, x.nama])), v.sku, (x) => { v.sku = x; simpan(); }, { aria: 'Barang masuk' }), '1.4 1 130px');
+      lebar(this.inAngka(b, v.qty, (n) => { v.qty = n; }, { aria: 'Jumlah masuk', ph: 'Jumlah' }), '1 1 90px'); lebar(this.inTeks(b, v.supplier, (x) => { v.supplier = x; }, { aria: 'Supplier', ph: 'Supplier, boleh kosong' }), '1.8 1 150px');
+    } else {
+      lebar(this.inPilih(b, JENIS_UANG, v.j, (x) => { v.j = x; this.renderContent(true); simpan(); }, { aria: 'Jenis' }), '1 1 130px');
+      const kar = this.s.data.karyawan.filter((k) => k.cabang === L.cab);
+      if (v.j === 'kasbon') lebar(this.inPilih(b, [['', kar.length ? 'Pilih karyawan' : 'Belum ada karyawan']].concat(kar.map((k) => [k.id, k.nama])), v.karyawanId, (x) => { v.karyawanId = x; simpan(); }, { aria: 'Karyawan' }), '1.6 1 140px');
+      else lebar(this.inTeks(b, v.keterangan, (x) => { v.keterangan = x; v.kategori = ''; }, { aria: 'Keterangan', ph: v.j === 'setor' ? 'Bank, mis. BRI' : 'Keterangan', saran: v.j === 'setor' ? ['BRI', 'BNI', 'BCA', 'Mandiri'] : null }), '1.6 1 140px');
+      lebar(this.inAngka(b, v.nominal, (n) => { v.nominal = n; }, { aria: 'Jumlah uang' }), '1 1 100px');
     }
-    L.isian = D; L.dampak = '';
-    if (this.wide) { this.renderContent(true); const e = this.contentArea.querySelector('.docu-lh-isian input, .docu-lh-isian select'); if (e) e.focus(); }
-    else new IsianLaporanModal(this.app, this, D).open();
+    b.querySelectorAll('input').forEach((i) => { i.onblur = simpan; i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); }; });
+    if (kunci) b.querySelectorAll('input,select').forEach((i) => { i.disabled = true; });
+    else this.tmb(b, 'Hapus', 'is-teks', () => this.hapusBaris(L, r));
+    if (r.sek === 'bayarKredit' && r.tx) { const s = L.d.piutang.find((x) => x.id === v.piutangId); r.st = s ? 'Sisa setelah dibayar ' + angka(s.sisa) + '.' : 'Lunas.'; }
+    r.tampil();
   }
-  isianLap(el, D, tutup) {
-    const L = this.s.lap, v = D.v, data = this.s.data; let d = L.d;
-    const barang = data.barang.filter((b) => b.cabang === L.cab);
-    const sisaTgl = (sku) => { const s = d.stok.find((x) => x.sku === sku); let n = s ? s.sisa : 0; if (D.tx && D.tx.jenis === 'PENJUALAN') (D.tx.detail.lines || []).forEach((l) => { if (l.sku === sku) n += Number(l.qty); }); return n; };
-    const field = (p, label, cls) => { const f = p.createDiv({ cls: 'docu-field' + (cls ? ' ' + cls : '') }); const id = 'lh-' + Math.random().toString(36).slice(2, 9); f.createEl('label', { text: label, attr: { for: id } }); f._id = id; return f; };
-    const teks = (p, label, k, opt) => { opt = opt || {}; const f = field(p, label, opt.cls), i = f.createEl('input', { type: opt.type || 'text', attr: { id: f._id, placeholder: opt.ph || '' } }); i.value = v[k] || ''; if (opt.type === 'number') i.setAttr('inputmode', 'numeric');
-      if (opt.saran) { const dl = f.createEl('datalist'); dl.id = f._id + 'd'; i.setAttr('list', dl.id); opt.saran.forEach((x) => { dl.createEl('option').value = x; }); } i.oninput = () => { v[k] = opt.type === 'number' ? Number(i.value) || '' : i.value; if (opt.ubah) opt.ubah(i); }; return i; };
-    const uang = (p, label, k, ubah) => { const f = field(p, label), w = f.createDiv({ cls: 'docu-money' }); w.createSpan({ text: 'Rp' }); const i = w.createEl('input', { type: 'text', attr: { id: f._id, inputmode: 'numeric', placeholder: '0' } }); i.value = v[k] ? angka(v[k]) : ''; i.oninput = () => { v[k] = Math.abs(parseAngka(i.value)); i.value = v[k] ? angka(v[k]) : ''; if (ubah) ubah(); }; return i; };
-    const pilih = (p, label, k, ops, ubah, cls) => { const f = field(p, label, cls), s = f.createEl('select', { cls: 'dropdown', attr: { id: f._id } }); ops.forEach((o) => { const e = s.createEl('option', { text: Array.isArray(o) ? o[1] : o }); e.value = Array.isArray(o) ? o[0] : o; }); s.value = v[k] || ''; if (!s.value && s.options.length) { s.selectedIndex = 0; v[k] = s.value; } s.onchange = () => { v[k] = s.value; if (ubah) ubah(); }; return s; };
-    const pills = (p, ops, aktif, fn, label) => { const w = p.createDiv({ cls: 'docu-pills', attr: { role: 'group', 'aria-label': label } }); ops.forEach((o) => { const b = w.createEl('button', { cls: 'docu-pill' + (o[0] === aktif ? ' is-active' : ''), text: o[1], attr: { type: 'button', 'aria-pressed': String(o[0] === aktif) } }); b.onclick = () => fn(o[0]); }); return w; };
-    const opsBarang = [['', 'Pilih barang']].concat(barang.map((b) => [b.sku, b.nama]));
+  async simpanBaris(L, r) {
+    const kunci = JSON.stringify(r.v); if (r.hapus || kunci === r.simpan) return;
+    const k = this.dataIsian(r), salah = this.cekIsian({ jenis: k.jenis, v: k.data });
+    r.err = r.id && salah ? salah : ''; if (salah) { r.tampil(); return; }
+    if (!r.opId) r.opId = kodeOp(); r.proses = true; r.st = 'Menyimpan…'; r.tampil();
+    try {
+      const x = await this.p.api.write('laporanTx', { cabang: L.cab, tanggal: L.tgl, jenis: k.jenis, aksi: r.id ? 'ubah' : 'tambah', id: r.id, data: k.data, _opId: r.opId }, 'Laporan ' + L.tgl);
+      r.proses = false; r.opId = null; r.simpan = kunci; r.st = 'Tersimpan.';
+      if (!x.transaksi) { r.hapus = true; L.baris[r.sek] = L.baris[r.sek].filter((y) => y !== r); if (this.s.lap === L) await this.muatLaporan(false); return; }
+      r.id = x.transaksi.id; r.tx = x.transaksi; this.catatDampak(L, x);
+      if (this.s.lap !== L) return;
+      if (x.isi) this.terimaLaporan(x.isi); if (r.sek === 'bayarKredit' && x.piutang) r.st = x.piutang.sisa ? 'Sisa setelah dibayar ' + angka(x.piutang.sisa) + '.' : 'Lunas.';
+      r.tampil(); this.gambarKanan(L); this.refresh(false, true);
+    } catch (e) { r.proses = false; r.st = ''; r.err = e.message || String(e); if (e.code !== 'NETWORK') r.opId = null; r.tampil(); }
+  }
+  hapusBaris(L, r) {
+    const buang = () => { r.hapus = true; L.baris[r.sek] = L.baris[r.sek].filter((y) => y !== r); };
+    if (!r.id && !r.proses) { buang(); this.renderContent(true); return; }
+    new ConfirmModal(this.app, 'Hapus catatan ini?', 'Stok, kas, dan kredit dikembalikan seperti sebelum catatan ini.', 'Hapus', async () => {
+      await (L.antre || Promise.resolve()); const x = await this.p.api.write('laporanTx', { cabang: L.cab, tanggal: L.tgl, aksi: 'hapus', id: r.id }, 'Laporan ' + L.tgl); buang(); this.catatDampak(L, x);
+      if (x.isi) this.terimaLaporan(x.isi); this.renderContent(true); this.refresh(false, true);
+    }, true).open();
+  }
+  catatDampak(L, x) {
+    if (!x.dibuka || !x.dampak) return; const S = this.s.dampakUbah = this.s.dampakUbah || {}, k = L.cab + '|' + L.tgl, a = S[k] = S[k] || {};
+    x.dampak.stok.forEach((s) => { a[s.nama] = (a[s.nama] || 0) + s.delta; if (!a[s.nama]) delete a[s.nama]; });
+    const t = Object.keys(a).map((n) => 'stok ' + n + (a[n] > 0 ? ' naik ' : ' turun ') + Math.abs(a[n])), kd = x.isi ? x.isi.kas.akhir - x.isi.laporan.kasSistem : 0; if (kd) t.push('kas' + (kd > 0 ? ' naik ' : ' turun ') + angka(Math.abs(kd)));
+    L.dampak = t.length ? 'Yang ikut berubah sampai hari ini: ' + t.join(', ') + '.' : '';
+  }
+
+  /* ---------- kas, pemeriksaan, stok ---------- */
+  gambarKanan(L) {
+    if (!L.kanan || !L.kanan.isConnected) return; const el = L.kanan, d = L.d, fokus = document.activeElement && document.activeElement.id === 'dz-laci'; el.empty();
+    const k = this.kartu(el, 'Kas laci', 'is-6'); this.rincianKas(k, d);
+    const lb = k.createEl('label', { cls: 'dz-laci' }); lb.createSpan({ text: 'Uang di laci' }); const cek = this.kotakCek(el, L), i = this.inAngka(lb, L.fisik, (n) => { L.fisik = n; cek(); }, { nol: true, ph: 'Hitung dulu' }); i.id = 'dz-laci'; i.disabled = this.lapTerkunci(d) && d.status !== 'Cek ulang'; if (fokus) i.focus();
+    const s = this.kartu(el, 'Stok, dihitung otomatis'), t = s.createEl('table', { cls: 'dz-tabel' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Awal', 'Masuk', 'Keluar', 'Sisa'].forEach((x) => h.createEl('th', { text: x }));
+    const b = t.createEl('tbody'); d.stok.forEach((x) => { const r = b.createEl('tr', { cls: x.masuk || x.keluar ? 'is-gerak' : '' }); [x.nama, x.awal, x.masuk || '', x.keluar || '', x.sisa === 0 ? 'Habis' : x.sisa].forEach((y, n) => r.createEl('td', { cls: n === 4 && x.sisa < 0 ? 'is-bad' : '', text: String(y) })); });
+  }
+  rincianKas(el, d) {
+    const k = d.kas; [['Saldo awal', k.awal], ['Penjualan tunai', k.penjualan], ['Kredit dibayar tunai', k.kreditDibayar], ['Uang masuk lain', k.uangMasuk], ['Pengeluaran', k.pengeluaran], ['Kasbon', k.kasbon], ['Setor bank', k.setor]].forEach((x) => this.baris2(el, x[0], this.nn(x[1]), 'is-polos'));
+    [['Diisi dari rekening', k.isiKas], ['Gaji', k.gaji], ['Uang keluar lain', k.keluarLain], ['Selisih hitung laci', k.hitungLaci]].forEach((x) => { if (x[1]) this.baris2(el, x[0], this.nn(x[1]), 'is-polos'); });
+    this.baris2(el, 'Saldo akhir', this.nn(k.akhir), 'is-akhir'); this.baris2(el, 'Masuk lewat transfer', this.nn(d.transfer), 'is-polos is-redup'); this.baris2(el, 'Kredit baru', this.nn(d.kreditBaru), 'is-polos is-redup');
+  }
+  /* kotak hijau "Semua cocok" / kuning "perlu diperiksa" */
+  kotakCek(el, L) {
+    const w = el.createDiv({ cls: 'dz-cek', attr: { 'aria-live': 'polite' } });
     const gambar = () => {
-      d = L.d; el.empty(); let hitung = null;
-      if (D.jenis === 'penjualan') {
-        const g = el.createDiv({ cls: 'docu-lh-form' });
-        teks(g, 'Nama pembeli' + (v.metode === 'Kredit' ? ' *' : ', boleh kosong'), 'nama', { saran: data.pelanggan.map((x) => x.nama) });
-        const fb = field(g, 'Bayar'); pills(fb, ['Tunai', 'Transfer', 'QRIS', 'Kredit'].map((x) => [x, x]), v.metode, (x) => { v.metode = x; gambar(); }, 'Cara bayar');
-        const tb = el.createDiv({ cls: 'docu-lh-items' });
-        const h = tb.createDiv({ cls: 'docu-lh-item is-head' }); ['Barang', 'Jumlah', 'Harga', 'Total', ''].forEach((x) => h.createSpan({ text: x }));
-        const cek = [];
-        v.items.forEach((l, i) => {
-          const r = tb.createDiv({ cls: 'docu-lh-item' }), b = barang.find((x) => x.sku === l.sku);
-          const s = r.createEl('select', { cls: 'dropdown', attr: { 'aria-label': 'Barang ' + (i + 1) } }); opsBarang.forEach((o) => { const e = s.createEl('option', { text: o[1] }); e.value = o[0]; }); s.value = l.sku;
-          const q = r.createEl('input', { type: 'number', attr: { min: '1', inputmode: 'numeric', placeholder: '0', 'aria-label': 'Jumlah ' + (i + 1) } }); q.value = l.qty || '';
-          const w = r.createDiv({ cls: 'docu-money' }), hi = w.createEl('input', { type: 'text', attr: { inputmode: 'numeric', placeholder: 'Harga', 'aria-label': 'Harga ' + (i + 1) } }); hi.value = l.harga ? angka(l.harga) : '';
-          const tot = r.createDiv({ cls: 'docu-lh-uang' });
-          const x = r.createEl('button', { cls: 'docu-icon-btn', attr: { type: 'button', 'aria-label': 'Hapus barang ' + (i + 1) } }); ic(x, 'x'); x.onclick = () => { v.items.splice(i, 1); if (!v.items.length) v.items.push({ sku: '', qty: '', harga: 0 }); gambar(); };
-          s.onchange = () => { l.sku = s.value; const nb = barang.find((y) => y.sku === l.sku); l.harga = nb ? nb.hargaEceran || nb.hargaGrosir || 0 : 0; gambar(); const f = el.querySelectorAll('.docu-lh-item:not(.is-head) input[type=number]')[i]; if (f) f.focus(); };
-          q.oninput = () => { l.qty = Number(q.value) || ''; hitung(); }; hi.oninput = () => { l.harga = Math.abs(parseAngka(hi.value)); hi.value = l.harga ? angka(l.harga) : ''; hitung(); };
-          const nt = tb.createDiv({ cls: 'docu-lh-note' });
-          if (b && (b.hargaEceran || b.hargaGrosir)) { const pk = nt.createSpan({ cls: 'docu-lh-harga' }); [['Eceran', b.hargaEceran], ['Grosir', b.hargaGrosir]].forEach((y) => { if (!y[1]) return; const bt = pk.createEl('button', { cls: 'docu-chip is-small', text: y[0] + ' ' + angka(y[1]), attr: { type: 'button' } }); bt.onclick = () => { l.harga = y[1]; hi.value = angka(y[1]); hitung(); }; }); }
-          const ps = nt.createSpan({ cls: 'docu-lh-warn' });
-          cek.push(() => {
-            tot.setText(l.sku && l.qty ? angka(l.qty * l.harga) : ''); ps.setText('');
-            if (!b) return false;
-            const dipakai = v.items.filter((y) => y.sku === l.sku).reduce((a, y) => a + (Number(y.qty) || 0), 0), sisa = sisaTgl(l.sku);
-            const aneh = !!l.harga && hargaAneh(b, l.harga), kurang = dipakai > sisa;
-            ps.setText([kurang ? 'Stok tanggal ini tinggal ' + sisa : '', aneh ? 'Harga tidak seperti biasanya' : ''].filter(Boolean).join('. '));
-            if (!kurang && !aneh && l.qty) { ps.setText('Sisa ' + (sisa - dipakai)); } ps.toggleClass('is-bad', kurang || aneh);
-            return aneh;
-          });
-        });
-        this.btn(el, 'Tambah barang', 'plus', () => { v.items.push({ sku: '', qty: '', harga: 0 }); gambar(); const f = el.querySelectorAll('.docu-lh-item:not(.is-head) select'); if (f.length) f[f.length - 1].focus(); }, 'docu-btn is-small');
-        const g2 = el.createDiv({ cls: 'docu-lh-form' });
-        if (v.diskon || v.pakaiDiskon) uang(g2, 'Diskon', 'diskon', () => hitung());
-        const al = teks(g2, 'Alasan harga tidak biasa', 'alasanHarga', { ph: 'mis. harga khusus' }).parentElement;
-        const tt = el.createDiv({ cls: 'docu-lh-total' }); const tl = tt.createSpan(), tv = tt.createSpan({ cls: 'docu-lh-besar' });
-        hitung = () => { let aneh = false; cek.forEach((f) => { if (f()) aneh = true; }); al.toggleClass('is-hidden', !aneh); const n = v.items.reduce((a, l) => a + (Number(l.qty) || 0), 0), t = v.items.reduce((a, l) => a + (Number(l.qty) || 0) * (l.harga || 0), 0) - (v.diskon || 0); tl.setText(n + ' barang' + (v.metode === 'Kredit' ? ', masuk daftar kredit' + (v.nama ? ' ' + v.nama : '') : '')); tv.setText(rp(Math.max(0, t))); };
-      } else if (D.jenis === 'bayarKredit') {
-        const list = d.piutang.map((x) => ({ id: x.id, nama: x.nama, tanggal: x.tanggal, sisa: x.sisa + (D.tx && D.tx.detail.piutangId === x.id ? D.tx.nominal : 0) }));
-        if (D.tx && !list.some((x) => x.id === D.tx.detail.piutangId)) list.unshift({ id: D.tx.detail.piutangId, nama: D.tx.ref, tanggal: D.tx.detail.tanggalKredit || '', sisa: D.tx.nominal });
-        list.sort((a, b) => a.nama.localeCompare(b.nama) || (a.tanggal > b.tanggal ? 1 : -1));
-        const g = el.createDiv({ cls: 'docu-lh-form' });
-        let nom; pilih(g, 'Kredit yang dibayar', 'piutangId', [['', list.length ? 'Pilih nama' : 'Tidak ada kredit yang belum lunas']].concat(list.map((x) => [x.id, x.nama + ', ' + tglPendek(x.tanggal) + ', sisa ' + angka(x.sisa)])), () => { const x = list.find((y) => y.id === v.piutangId); if (x) { v.nominal = x.sisa; nom.value = angka(x.sisa); } hitung(); }, 'is-full');
-        nom = uang(g, 'Jumlah dibayar', 'nominal', () => hitung());
-        const f = field(g, 'Diterima lewat'); pills(f, [['Kas Laci', 'Tunai'], ['Rekening/QRIS', 'Transfer']], v.sumber, (x) => { v.sumber = x; gambar(); }, 'Diterima lewat');
-        const tt = el.createDiv({ cls: 'docu-lh-total' }), tl = tt.createSpan({ text: 'Sisa setelah dibayar' }), tv = tt.createSpan({ cls: 'docu-lh-besar' });
-        hitung = () => { const x = list.find((y) => y.id === v.piutangId), s = x ? x.sisa - (v.nominal || 0) : 0; tl.setText(!x ? 'Pilih kredit dulu' : s < 0 ? 'Lebih dari sisa kredit' : 'Sisa setelah dibayar'); tv.setText(!x ? '' : s === 0 ? 'Lunas' : rp(s)); tt.toggleClass('is-bad', s < 0); };
-        this.btn(el, 'Kredit lama belum ada di daftar? Tambah di sini', 'plus', () => this.formKreditLama(L.cab, () => this.muatLaporan(false).then(() => { gambar(); })), 'docu-btn is-small');
-      } else if (D.jenis === 'masuk') {
-        const g = el.createDiv({ cls: 'docu-lh-form is-3' });
-        pilih(g, 'Barang', 'sku', opsBarang); teks(g, 'Jumlah masuk', 'qty', { type: 'number', ph: '0' }); teks(g, 'Supplier, boleh kosong', 'supplier');
-      } else {
-        const g = el.createDiv({ cls: 'docu-lh-form' });
-        pills(g.createDiv({ cls: 'docu-field is-full' }), [['pengeluaran', 'Pengeluaran'], ['kasbon', 'Kasbon'], ['setor', 'Setor bank'], ['uangMasuk', 'Uang masuk lain']], D.jenis, (x) => { D.jenis = x; gambar(); }, 'Jenis');
-        const kar = data.karyawan.filter((k) => k.cabang === L.cab);
-        if (D.jenis === 'kasbon' && !kar.length) { el.createDiv({ cls: 'docu-field-info', text: 'Belum ada karyawan di cabang ini. Tambahkan dulu di menu Gaji & Kasbon.' }); }
-        if (D.jenis === 'kasbon' && kar.length) pilih(g, 'Karyawan', 'karyawanId', [['', 'Pilih karyawan']].concat(kar.map((k) => [k.id, k.nama])));
-        if (D.jenis === 'pengeluaran') { let ks; teks(g, 'Keterangan', 'keterangan', { ph: 'mis. pertalit, listrik', ubah: () => { if (!D.kat) { v.kategori = tebakKategori(v.keterangan, data.kategoriPengeluaran); ks.value = v.kategori; } } }); if (!v.kategori) v.kategori = 'Lain-lain'; uang(g, 'Jumlah', 'nominal'); ks = pilih(g, 'Kategori', 'kategori', data.kategoriPengeluaran, () => { D.kat = true; }); }
-        if (D.jenis === 'setor') teks(g, 'Bank', 'keterangan', { ph: 'mis. BRI', saran: ['BRI', 'BNI', 'BCA', 'Mandiri', 'Bankaltimtara'] });
-        if (D.jenis === 'uangMasuk') teks(g, 'Keterangan', 'keterangan', { ph: 'mis. tambahan modal' });
-        if (D.jenis !== 'pengeluaran') uang(g, 'Jumlah', 'nominal', () => { if (hitung) hitung(); });
-        if (D.jenis === 'pengeluaran' || D.jenis === 'uangMasuk') { const f = field(g, D.jenis === 'pengeluaran' ? 'Dibayar dari' : 'Masuk ke'); pills(f, [['Kas Laci', 'Laci'], ['Rekening/QRIS', 'Rekening']], v.sumber === 'Rekening/QRIS' ? v.sumber : 'Kas Laci', (x) => { v.sumber = x; gambar(); }, 'Sumber uang'); }
-        if (D.jenis === 'setor') { el.createDiv({ cls: 'docu-muted', text: 'Setoran memindahkan uang dari laci ke rekening, jadi tidak dihitung sebagai pengeluaran.' }); const tt = el.createDiv({ cls: 'docu-lh-total' }); const tl = tt.createSpan(), tv = tt.createSpan({ cls: 'docu-lh-besar' }); hitung = () => { const n = d.kas.akhir + (D.tx && D.tx.jenis === 'TRANSFER_KAS' ? D.tx.nominal : 0) - (v.nominal || 0); tl.setText('Sisa di laci setelah setor'); tv.setText(rp(n)); tt.toggleClass('is-bad', n < 0); }; }
-        if (D.jenis === 'kasbon' && !this.isOwner()) el.createDiv({ cls: 'docu-muted', text: 'Kasbon dari Admin mengurangi kas setelah disetujui Owner.' });
-        if (D.jenis === 'pengeluaran' || D.jenis === 'setor') fotoPicker(el, 'Foto bukti, boleh kosong', (img) => { D.foto = img; }, { value: D.foto, placeholder: 'Ambil / pilih foto', compact: true });
-      }
-      if (hitung) hitung();
-      const err = el.createDiv({ cls: 'docu-form-err', text: D.err || '', attr: { role: 'alert' } });
-      const bar = el.createDiv({ cls: 'docu-lh-aksi' });
-      if (D.id) this.btn(bar, 'Hapus', 'trash-2', () => new ConfirmModal(this.app, 'Hapus catatan ini?', this.barisLap(D.tx).slice(0, 2).join('\n') + '\n\nStok, kas, dan kredit dikembalikan seperti sebelum catatan ini.', 'Hapus', async () => { await this.kirimLap(D, true); tutup(); }, true).open(), 'docu-btn is-danger-soft');
-      bar.createDiv({ cls: 'docu-grow' });
-      this.btn(bar, 'Batal', '', () => { D.err = ''; L.isian = null; tutup(); }, 'docu-btn');
-      const sb = this.btn(bar, 'Simpan', 'check', async () => {
-        const salah = this.cekIsian(D); if (salah) { err.setText(salah); return; }
-        sb.disabled = true; err.setText('');
-        try { await this.kirimLap(D, false); tutup(); } catch (e) { D.err = ''; err.setText(e.message || String(e)); sb.disabled = false; if (e.code !== 'NETWORK') D.opId = null; }
-      }, 'docu-btn is-primary');
-      el.onkeydown = (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); sb.click(); } };
+      const d = L.d, minus = d.stok.filter((s) => s.sisa < 0), x = L.fisik === '' ? 0 : L.fisik - d.kas.akhir, a = []; w.empty();
+      if (this.lapTerkunci(d) && d.status !== 'Cek ulang') { w.className = 'dz-cek is-ok'; w.createDiv({ cls: 'dz-h2', text: 'Laporan tersimpan' }); w.createDiv({ text: d.laporan.selisih ? 'Uang di laci ' + (d.laporan.selisih < 0 ? 'kurang ' : 'lebih ') + angka(Math.abs(d.laporan.selisih)) + ': ' + d.laporan.alasan : 'Uang di laci sama dengan saldo.' }); return; }
+      if (minus.length) a.push('Stok minus: ' + minus.map((s) => s.nama + ' ' + s.sisa).join(', ') + '. Perbaiki dulu.'); if (d.kas.akhir < 0) a.push('Saldo kas minus. Periksa uang keluar dan setoran.');
+      if (L.fisik === '') a.push('Uang di laci belum diisi.'); if (x) a.push('Uang di laci ' + (x < 0 ? 'kurang ' : 'lebih ') + angka(Math.abs(x)) + ' dari saldo.');
+      w.className = 'dz-cek is-' + (a.length ? 'kuning' : 'ok'); w.createDiv({ cls: 'dz-h2', text: a.length ? a.length + ' perlu diperiksa' : 'Semua cocok' }); (a.length ? a : ['Stok cukup, dan uang di laci sama dengan saldo.']).forEach((t) => w.createDiv({ text: t }));
+      if (x && !minus.length && d.kas.akhir >= 0) { const l = this.label(w, 'Alasan, kalau memang benar begitu'); this.inTeks(l, L.alasan, (t) => { L.alasan = t; }, { ph: 'mis. salah kembalian' }); if (this.wide) this.tmb(w, 'Simpan dengan alasan', 'is-utama', (b) => this.simpanLap(b)); }
+      if (L.galat) w.createDiv({ cls: 'dz-galat', text: L.galat, attr: { role: 'alert' } });
     };
-    gambar();
+    L.cekUlang = gambar; gambar(); return () => { L.galat = ''; gambar(); };
+  }
+  async simpanLap(b) {
+    const L = this.s.lap, galat = (t) => { L.galat = t; if (L.cekUlang) L.cekUlang(); new Notice(t, 6000); };
+    b.disabled = true;
+    try {
+      await new Promise((r) => setTimeout(r, 0)); await (L.antre || Promise.resolve()); const d = L.d;
+      const kurang = [].concat.apply([], Object.values(L.baris)).filter((r) => JSON.stringify(r.v) !== r.simpan && JSON.stringify(r.v) !== JSON.stringify(this.isianKosong(r.sek)));
+      if (L.isian) return galat('Masih ada penjualan yang belum disimpan. Simpan atau tutup dulu.');
+      if (kurang.length) { kurang.forEach((r) => { const k = this.dataIsian(r); r.err = r.err || this.cekIsian({ jenis: k.jenis, v: k.data }); if (r.tampil) r.tampil(); }); return galat('Ada baris yang belum lengkap. Lengkapi atau hapus dulu.'); }
+      if (L.fisik === '') { const i = this.contentArea.querySelector('#dz-laci'); galat('Isi dulu uang di laci.'); if (i) i.focus(); return; }
+      if (L.fisik !== d.kas.akhir && !String(L.alasan || '').trim()) return galat('Uang di laci tidak sama dengan saldo. Isi alasannya dulu.');
+      const r = await this.p.api.write('simpanLaporan', { cabang: L.cab, tanggal: L.tgl, fisik: L.fisik, alasan: L.fisik !== d.kas.akhir ? L.alasan : '' }, 'Laporan ' + L.tgl);
+      L.dampak = ''; L.galat = ''; if (this.s.dampakUbah) delete this.s.dampakUbah[L.cab + '|' + L.tgl]; new Notice('Laporan ' + tglPendek(L.tgl) + ' tersimpan'); this.refresh(false, true);
+      if (r.isi) this.terimaLaporan(r.isi); else await this.muatLaporan(false);
+      if (this.s.screen === 'hitunglaci') this.back(); else this.renderContent(true);
+    } catch (e) { galat(e.message || String(e)); } finally { b.disabled = false; }
+  }
+
+  /* ---------- laporan di HP ---------- */
+  laporanHP(body, L) {
+    const d = L.d, kunci = this.lapTerkunci(d), bag = (judul, sek, list) => {
+      const k = this.kartu(body, '', 'is-hp'), h = k.createDiv({ cls: 'dz-kepala' }); h.createDiv({ cls: 'dz-h3', text: judul }); if (!kunci) this.tmb(h, 'Tambah', 'is-link', () => this.bukaIsian(sek)).dataset.sek = sek;
+      list.forEach((t) => { const b = this.barisLap(t), r = k.createDiv({ cls: 'dz-hpb' }), x = r.createDiv({ cls: 'docu-grow' }); x.createDiv({ cls: 'dz-tebal', text: b[0] }); if (b[1]) x.createDiv({ cls: 'dz-redup', text: b[1] }); r.createDiv({ cls: 'dz-tebal dz-num', text: b[3] !== undefined ? String(b[3]) : b[2] === null ? '' : this.nn(sek === 'uang' && this.sekDari(t) === 'uang' && t.jenis !== 'UANG_MASUK' ? Math.abs(b[2]) : b[2]) }); r.onclick = () => (kunci || !(sek === 'penjualan' ? !(t.detail || {}).pesananId : this.sekDari(t)) ? this.detailTx(t) : this.bukaIsian(sek, t)); });
+      return k;
+    };
+    bag('Penjualan, ' + d.keluar + ' barang', 'penjualan', d.transaksi.filter((t) => t.jenis === 'PENJUALAN')); bag('Pembayaran kredit', 'bayarKredit', d.transaksi.filter((t) => t.jenis === 'CICILAN')); bag('Barang masuk', 'masuk', d.transaksi.filter((t) => t.jenis === 'BARANG_MASUK'));
+    const u = bag('Uang keluar, setor', 'uang', d.transaksi.filter((t) => this.sekDari(t) === 'uang')); this.uangLain(u, d); this.stokLain(body, d);
+    this.kaki = (el) => { const r = el.createDiv({ cls: 'dz-kaki-r' }), x = r.createDiv(); x.createDiv({ cls: 'dz-redup', text: 'Saldo kas laci' }); x.createDiv({ cls: 'dz-besar', text: this.nn(L.d.kas.akhir) }); this.tmb(r, kunci && d.status !== 'Cek ulang' ? 'Lihat kas dan stok' : 'Hitung laci', 'is-utama is-tinggi', () => this.go('hitunglaci')); };
+  }
+  scrHitungLaci(c) {
+    const L = this.s.lap; this.appBar(c, 'Hitung laci', null, L ? 'Laporan ' + tglAngka(L.tgl) : '');
+    const body = c.createDiv({ cls: 'dz-isi' }); if (this.tunggu(body, L && L.d)) return;
+    const d = L.d, kunci = this.lapTerkunci(d) && d.status !== 'Cek ulang', k = this.kartu(body); this.baris2(k, 'Saldo menurut laporan', this.nn(d.kas.akhir), 'is-polos'); const l = this.label(k, 'Uang di laci'), cek = this.kotakCek(body, L), i = this.inAngka(l, L.fisik, (n) => { L.fisik = n; cek(); }, { nol: true, ph: 'Hitung lalu ketik di sini', cls: 'is-tinggi' }); i.id = 'dz-laci'; i.disabled = kunci;
+    const s = this.kartu(body, 'Sisa stok'), g = s.createDiv({ cls: 'dz-dua' }); d.stok.forEach((x) => { const r = this.baris2(g, x.nama, x.sisa === 0 ? 'Habis' : String(x.sisa)); if (x.sisa < 0) r.addClass('is-bad'); });
+    this.rincianKas(this.kartu(body, 'Rincian kas'), d);
+    this.kaki = (el) => { if (kunci) this.tmb(el, 'Lihat laporan jadi', 'is-lembut is-penuh', () => this.laporanJadi(d)); else this.tmb(el, d.laporan ? 'Simpan ulang laporan' : 'Simpan laporan', 'is-utama is-penuh is-tinggi', (b) => this.simpanLap(b)); };
+  }
+
+  /* ---------- isian penjualan (laptop & HP) dan isian HP ---------- */
+  tutupIsian() { if (this.s.lap) this.s.lap.isian = null; if (this.s.screen === 'isianlap') this.back(); else this.renderContent(true); }
+  bukaIsian(sek, t) {
+    const L = this.s.lap, x = t ? t.detail || {} : {}, D = { sek: sek, id: t ? t.id : '', tx: t || null, v: t && sek !== 'penjualan' ? this.isianDari(t) : sek !== 'penjualan' ? this.isianKosong(sek) : null };
+    if (sek === 'penjualan') D.v = t ? { nama: (x.pemesan && x.pemesan.nama) || (t.ref === 'Pelanggan Umum' ? '' : t.ref), wa: (x.pemesan && x.pemesan.wa) || '', metode: t.metode, diskon: x.diskon || 0, items: (x.lines || []).map((l) => ({ sku: l.sku, qty: l.qty, harga: l.harga })), alasanHarga: x.alasanHarga || '' } : { nama: '', metode: 'Tunai', diskon: 0, items: [{ sku: '', qty: '', harga: '' }], alasanHarga: '' };
+    L.isian = D; L.galat = '';
+    if (!this.wide) { this.go('isianlap'); return; }
+    this.renderContent(true); const e = this.contentArea.querySelector('.dz-abu input'); if (e) e.focus();
+  }
+  formJual(el, D, hp) {
+    const L = this.s.lap, v = D.v, barang = this.s.data.barang.filter((b) => b.cabang === L.cab), ulang = () => this.renderContent(true);
+    const sisaTgl = (sku) => { const s = L.d.stok.find((x) => x.sku === sku); let n = s ? s.sisa : 0; if (D.tx) (D.tx.detail.lines || []).forEach((l) => { if (l.sku === sku) n += Number(l.qty); }); return n; };
+    const A = hp ? this.kartu(el) : el.createDiv({ cls: 'dz-nama' }), T = hp ? 'is-tinggi' : '';
+    this.inTeks(this.label(A, 'Nama pembeli', 'is-2'), v.nama, (x) => { v.nama = x; hitung(); }, { ph: 'Umum', cls: T, saran: this.s.data.pelanggan.map((x) => x.nama) });
+    this.inPilih(this.label(A, 'Bayar'), ['Tunai', 'Transfer', 'QRIS', 'Kredit'], v.metode, (x) => { v.metode = x; hitung(); }, { cls: T });
+    const B = hp ? this.kartu(el, 'Barang') : el.createDiv({ cls: 'dz-items' }), h = B.createDiv({ cls: 'dz-item is-judul' }); ['Barang', 'Jumlah', 'Harga', 'Total', ''].forEach((x) => h.createSpan({ text: x }));
+    const cek = []; v.items.forEach((l, i) => {
+      const r = B.createDiv({ cls: 'dz-item' }), b = barang.find((x) => x.sku === l.sku);
+      this.inPilih(r, [['', 'Pilih']].concat(barang.map((x) => [x.sku, x.nama])), l.sku, (x) => { l.sku = x; const n = barang.find((y) => y.sku === x); l.harga = n ? n.hargaEceran || n.hargaGrosir || '' : ''; ulang(); const f = this.contentArea.querySelectorAll('.dz-item:not(.is-judul)')[i]; if (f) f.querySelector('input').focus(); }, { aria: 'Barang ' + (i + 1), cls: T });
+      this.inAngka(r, l.qty, (n) => { l.qty = n; hitung(); }, { aria: 'Jumlah ' + (i + 1), cls: T });
+      const hg = this.inAngka(r, l.harga, (n) => { l.harga = n; hitung(); }, { aria: 'Harga ' + (i + 1), cls: T }); if (b) hg.title = 'Eceran ' + angka(b.hargaEceran) + ', grosir ' + angka(b.hargaGrosir);
+      const tot = r.createDiv({ cls: 'dz-tebal dz-num dz-tot' }); this.tmb(r, 'Hapus', 'is-teks', () => { v.items.splice(i, 1); if (!v.items.length) v.items.push({ sku: '', qty: '', harga: '' }); ulang(); }).setAttr('aria-label', 'Hapus barang ' + (i + 1));
+      const ps = B.createDiv({ cls: 'dz-item-p' }), gr = b && b.hargaGrosir && b.hargaGrosir !== b.hargaEceran ? this.tmb(ps, '', 'is-link is-kecil', () => { l.harga = l.harga === b.hargaGrosir ? b.hargaEceran : b.hargaGrosir; hg.value = angka(l.harga); hitung(); }) : null, wr = ps.createSpan({ cls: 'dz-bad' }); r.addEventListener('focusin', () => { B.querySelectorAll('.dz-item-p').forEach((e) => e.toggleClass('is-on', e === ps)); });
+      cek.push(() => {
+        tot.setText(l.sku && l.qty && l.harga ? angka(l.qty * l.harga) : ''); if (!b) return false; const pakai = v.items.filter((y) => y.sku === l.sku).reduce((a, y) => a + (Number(y.qty) || 0), 0), sisa = sisaTgl(l.sku), aneh = !!l.harga && hargaAneh(b, l.harga);
+        if (gr) gr.setText(l.harga === b.hargaGrosir ? 'Pakai harga eceran ' + angka(b.hargaEceran) : 'Pakai harga grosir ' + angka(b.hargaGrosir));
+        wr.setText([pakai > sisa ? 'Stok tanggal ini tinggal ' + sisa : '', aneh ? 'Harga tidak seperti biasanya' : ''].filter(Boolean).join('. ')); return aneh;
+      });
+    });
+    const tb = () => { v.items.push({ sku: '', qty: '', harga: '' }); ulang(); const f = this.contentArea.querySelectorAll('.dz-item:not(.is-judul) select'); if (f.length) f[f.length - 1].focus(); };
+    const alW = el.createDiv(), al = this.label(alW, 'Alasan harga tidak biasa'); this.inTeks(al, v.alasanHarga, (x) => { v.alasanHarga = x; }, { ph: 'mis. harga khusus', cls: T });
+    const kr = el.createDiv({ cls: 'dz-kuning' }), err = el.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } }); let jm, tt;
+    const simpan = async (b) => { const s = this.cekIsian({ jenis: 'penjualan', v: v }); if (s) { err.setText(s); return; } b.disabled = true; err.setText(''); try { await this.kirimLap(D, false); } catch (e) { err.setText(e.message || String(e)); b.disabled = false; if (e.code !== 'NETWORK') D.opId = null; } };
+    const hapus = () => new ConfirmModal(this.app, 'Hapus penjualan ini?', 'Stok, kas, dan kredit dikembalikan seperti sebelum penjualan ini.', 'Hapus', () => this.kirimLap(D, true), true).open();
+    const hitung = () => { let aneh = false; cek.forEach((f) => { if (f()) aneh = true; }); alW.toggleClass('is-hidden', !aneh); const n = v.items.reduce((a, l) => a + (Number(l.qty) || 0), 0), t = v.items.reduce((a, l) => a + (Number(l.qty) || 0) * (l.harga || 0), 0) - (v.diskon || 0); kr.toggleClass('is-hidden', v.metode !== 'Kredit' || (!hp && !!v.nama)); kr.setText(v.nama ? 'Masuk ke daftar kredit atas nama ' + v.nama + '.' : 'Isi nama pembeli, supaya masuk ke daftar kreditnya.'); if (jm) { jm.setText(n + ' barang'); tt.setText('Rp' + angka(Math.max(0, t))); } };
+    if (hp) {
+      this.tmb(B, 'Tambah barang', 'is-lembut is-penuh', tb); if (D.id) this.tmb(el, 'Hapus penjualan ini', 'is-teks', hapus);
+      this.kaki = (k) => { const r = k.createDiv({ cls: 'dz-kaki-r' }); jm = r.createSpan(); tt = r.createSpan({ cls: 'dz-19' }); this.tmb(k, 'Simpan penjualan', 'is-utama is-penuh is-tinggi', simpan); hitung(); };
+    } else {
+      const r = el.createDiv({ cls: 'dz-kepala' }), a = r.createDiv({ cls: 'dz-kelompok' }); this.tmb(a, 'Tambah barang', 'is-lembut', tb); this.tmb(a, 'Simpan penjualan', 'is-utama', simpan); const k = r.createDiv({ cls: 'dz-kelompok' }); if (!D.id) { jm = k.createSpan({ cls: 'dz-redup' }); tt = k.createSpan({ cls: 'dz-15 dz-tebal' }); } this.tmb(k, D.id ? 'Hapus penjualan ini' : 'Batal', 'is-teks', () => (D.id ? hapus() : this.tutupIsian()));
+    }
+    hitung();
+  }
+  scrIsianLap(c) {
+    const L = this.s.lap, D = L && L.isian; if (!D) { this.appBar(c, 'Laporan Harian'); this.empty(c.createDiv({ cls: 'dz-isi' }), 'Isian sudah ditutup. Kembali ke laporan.', 'info'); return; }
+    this.appBar(c, { penjualan: D.id ? 'Ubah penjualan' : 'Tambah penjualan', bayarKredit: 'Pembayaran kredit', masuk: 'Barang masuk', uang: 'Uang keluar dan setor' }[D.sek], null, 'Laporan ' + tglAngka(L.tgl));
+    const el = c.createDiv({ cls: 'dz-isi' }), v = D.v, T = 'is-tinggi', ulang = () => this.renderContent(true); if (D.sek === 'penjualan') { this.formJual(el, D, true); return; }
+    const err = createDiv({ cls: 'dz-galat', attr: { role: 'alert' } }); let nama = 'Simpan', hitung = null;
+    if (D.sek === 'bayarKredit') {
+      nama = 'Simpan pembayaran'; const l = this.opsiKredit(L, D), k = this.kartu(el); let nom;
+      this.inPilih(this.label(k, 'Kredit yang dibayar'), [['', l.length ? 'Pilih nama' : 'Tidak ada kredit yang belum lunas']].concat(l.map((x) => [x.id, x.nama + ', ' + (x.lama ? 'kredit lama ' : '') + tglPendek(x.tanggal) + ', sisa ' + angka(x.sisa)])), v.piutangId, (x) => { v.piutangId = x; const y = l.find((z) => z.id === x); if (y) v.nominal = y.sisa; ulang(); }, { cls: T });
+      nom = this.inAngka(this.label(k, 'Jumlah'), v.nominal, (n) => { v.nominal = n; hitung(); }, { cls: T }); this.inPilih(this.label(k, 'Diterima lewat'), [['Rekening/QRIS', 'Transfer'], ['Kas Laci', 'Tunai']], v.sumber, (x) => { v.sumber = x; }, { cls: T });
+      const w = k.createDiv(); hitung = () => { const x = l.find((y) => y.id === v.piutangId), s = x ? x.sisa - (v.nominal || 0) : 0; w.empty(); w.className = !x ? 'is-hidden' : 'dz-cek is-' + (s < 0 ? 'kuning' : s ? 'biru' : 'ok'); this.baris2(w, s < 0 ? 'Lebih dari sisa kredit' : 'Sisa setelah dibayar', angka(Math.abs(s)), 'is-polos'); if (!s) w.createDiv({ cls: 'dz-h2', text: 'Lunas' }); }; hitung();
+      const lain = l.filter((x) => x.id !== v.piutangId); if (lain.length) { const q = this.kartu(el, 'Belum lunas yang lain'); lain.forEach((x) => { this.baris2(q, x.nama + ', ' + tglPendek(x.tanggal), angka(x.sisa), 'is-klik').onclick = () => { v.piutangId = x.id; v.nominal = x.sisa; ulang(); }; }); }
+      this.tmb(el, 'Tambah kredit lama', 'is-lembut is-penuh', () => this.go('kreditlama'));
+    } else if (D.sek === 'masuk') {
+      nama = 'Simpan barang masuk'; const k = this.kartu(el); this.inPilih(this.label(k, 'Barang'), [['', 'Pilih barang']].concat(this.s.data.barang.filter((b) => b.cabang === L.cab).map((b) => [b.sku, b.nama])), v.sku, (x) => { v.sku = x; }, { cls: T }); this.inAngka(this.label(k, 'Jumlah masuk'), v.qty, (n) => { v.qty = n; }, { cls: T }); this.inTeks(this.label(k, 'Supplier, boleh kosong'), v.supplier, (x) => { v.supplier = x; }, { cls: T });
+    } else {
+      const dasar = v.j.replace('Tf', ''), g = el.createDiv({ cls: 'dz-empat' }); [['pengeluaran', 'Pengeluaran'], ['kasbon', 'Kasbon'], ['setor', 'Setor bank'], ['uangMasuk', 'Uang masuk lain']].forEach((x) => { this.tmb(g, x[1], dasar === x[0] ? 'is-utama' : 'is-biasa', () => { v.j = x[0]; ulang(); }).setAttr('aria-pressed', String(dasar === x[0])); });
+      nama = { setor: 'Simpan setoran', kasbon: 'Simpan kasbon', uangMasuk: 'Simpan uang masuk', pengeluaran: 'Simpan pengeluaran' }[dasar]; const k = this.kartu(el), kar = this.s.data.karyawan.filter((x) => x.cabang === L.cab);
+      if (dasar === 'kasbon') this.inPilih(this.label(k, 'Karyawan'), [['', kar.length ? 'Pilih karyawan' : 'Belum ada karyawan']].concat(kar.map((x) => [x.id, x.nama])), v.karyawanId, (x) => { v.karyawanId = x; }, { cls: T }); else this.inTeks(this.label(k, dasar === 'setor' ? 'Bank' : 'Keterangan'), v.keterangan, (x) => { v.keterangan = x; v.kategori = ''; }, { cls: T, ph: dasar === 'setor' ? 'mis. BRI' : dasar === 'uangMasuk' ? 'mis. tambahan modal' : 'mis. pertalit', saran: dasar === 'setor' ? ['BRI', 'BNI', 'BCA', 'Mandiri'] : null });
+      this.inAngka(this.label(k, 'Jumlah'), v.nominal, (n) => { v.nominal = n; if (hitung) hitung(); }, { cls: T });
+      if (dasar === 'pengeluaran' || dasar === 'uangMasuk') this.inPilih(this.label(k, dasar === 'pengeluaran' ? 'Dibayar dari' : 'Masuk ke'), [['', 'Laci'], ['Tf', 'Rekening']], /Tf$/.test(v.j) ? 'Tf' : '', (x) => { v.j = dasar + x; ulang(); }, { cls: T });
+      if (dasar === 'pengeluaran' || dasar === 'setor') fotoPicker(k, '', (img) => { D.foto = img; }, { value: D.foto, placeholder: dasar === 'setor' ? 'Ambil foto bukti setor' : 'Ambil foto nota', compact: true });
+      if (!/Tf$/.test(v.j)) { const w = this.kartu(el), awal = L.d.kas.akhir + (D.tx ? (D.tx.jenis === 'UANG_MASUK' ? -1 : 1) * (D.tx.metode === 'Rekening/QRIS' ? 0 : D.tx.nominal) : 0), tanda = dasar === 'uangMasuk' ? 1 : -1; hitung = () => { w.empty(); this.baris2(w, 'Saldo sebelumnya', this.nn(awal)); this.baris2(w, { setor: 'Setor bank', kasbon: 'Kasbon', uangMasuk: 'Uang masuk', pengeluaran: 'Pengeluaran' }[dasar], this.nn(tanda * (v.nominal || 0))); this.baris2(w, 'Sisa di laci', this.nn(awal + tanda * (v.nominal || 0)), 'dz-tebal'); }; hitung(); }
+      if (dasar === 'setor') el.createDiv({ cls: 'dz-redup', text: 'Setoran memindahkan uang ke rekening, jadi tidak dihitung sebagai pengeluaran.' }); if (dasar === 'kasbon' && !this.isOwner()) el.createDiv({ cls: 'dz-redup', text: 'Kasbon dari Admin mengurangi kas setelah disetujui Owner.' });
+    }
+    el.appendChild(err); if (D.id) this.tmb(el, 'Hapus catatan ini', 'is-teks', () => new ConfirmModal(this.app, 'Hapus catatan ini?', 'Stok, kas, dan kredit dikembalikan seperti sebelum catatan ini.', 'Hapus', () => this.kirimLap(D, true), true).open());
+    this.kaki = (k) => this.tmb(k, nama, 'is-utama is-penuh is-tinggi', async (b) => { const x = this.dataIsian(D), s = this.cekIsian({ jenis: x.jenis, v: x.data }); if (s) { err.setText(s); err.scrollIntoView({ block: 'nearest' }); return; } b.disabled = true; try { await this.kirimLap(D, false); } catch (e) { err.setText(e.message || String(e)); b.disabled = false; if (e.code !== 'NETWORK') D.opId = null; } });
   }
   cekIsian(D) {
     const v = D.v;
@@ -2319,213 +2390,175 @@ class DocUView extends ItemView {
     return v.nominal > 0 ? '' : 'Jumlah uang belum diisi.';
   }
   async kirimLap(D, hapus) {
-    const L = this.s.lap;
-    if (!D.opId) D.opId = 'OP' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 10).toUpperCase();
-    const data = Object.assign({}, D.v); if (D.jenis === 'penjualan') data.items = data.items.filter((l) => l.sku);
-    if (D.foto && !hapus) Object.assign(data, await this.p.siapkanFoto(D.foto));
-    const r = await this.p.api.write('laporanTx', { cabang: L.cab, tanggal: L.tgl, jenis: D.jenis, aksi: hapus ? 'hapus' : D.id ? 'ubah' : 'tambah', id: D.id, data: data, _opId: hapus ? undefined : D.opId }, 'Laporan ' + L.tgl);
+    const L = this.s.lap, k = D.sek === 'penjualan' ? { jenis: 'penjualan', data: Object.assign({}, D.v, { items: D.v.items.filter((l) => l.sku) }) } : this.dataIsian(D); if (!D.opId) D.opId = kodeOp();
+    const data = Object.assign({}, k.data); if (D.foto && !hapus) Object.assign(data, await this.p.siapkanFoto(D.foto));
+    const r = await this.p.api.write('laporanTx', { cabang: L.cab, tanggal: L.tgl, jenis: k.jenis, aksi: hapus ? 'hapus' : D.id ? 'ubah' : 'tambah', id: D.id, data: data, _opId: hapus ? undefined : D.opId }, 'Laporan ' + L.tgl);
     if (this.s.lap !== L) return;
-    L.isian = null;
-    if (r.isi) this.terimaLaporan(r.isi); else await this.muatLaporan(false);
-    L.dampak = '';
-    if (r.dibuka && r.dampak) {
-      const x = r.dampak.stok.map((s) => 'stok ' + s.nama + (s.delta > 0 ? ' naik ' : ' turun ') + Math.abs(s.delta)); if (r.dampak.kas) x.push('kas' + (r.dampak.kas > 0 ? ' naik ' : ' turun ') + this.money(Math.abs(r.dampak.kas)));
-      if (x.length) L.dampak = 'Yang ikut berubah mulai ' + tglPendek(L.tgl) + ' sampai hari ini: ' + x.join(', ') + '.';
-    }
-    new Notice(hapus ? 'Catatan dihapus' : 'Tersimpan'); this.renderContent(true); this.refresh(false, true);
-  }
-
-  panelKas(el, L) {
-    const k = L.d.kas, d = L.d, p = el.createDiv({ cls: 'docu-panel' });
-    p.createDiv({ cls: 'docu-panel-title', text: 'Kas laci' });
-    const br = (a, n, cls) => { const r = p.createDiv({ cls: 'docu-row docu-lh-kas' + (cls ? ' ' + cls : '') }); r.createSpan({ text: a }); r.createSpan({ text: this.money(n) }); };
-    br('Saldo awal', k.awal); [['Penjualan tunai', 'penjualan'], ['Kredit dibayar tunai', 'kreditDibayar'], ['Uang masuk lain', 'uangMasuk'], ['Diisi dari rekening', 'isiKas'], ['Pengeluaran', 'pengeluaran'], ['Kasbon', 'kasbon'], ['Gaji', 'gaji'], ['Uang keluar lain', 'keluarLain'], ['Setor bank', 'setor'], ['Selisih hitung laci', 'hitungLaci']].forEach((x) => { if (k[x[1]]) br(x[0], k[x[1]]); });
-    br('Saldo akhir', k.akhir, 'is-akhir' + (k.akhir < 0 ? ' is-bad' : ''));
-    br('Masuk lewat transfer', d.transfer, 'is-info'); br('Kredit baru', d.kreditBaru, 'is-info');
-  }
-  panelLaci(el, L) {
-    const d = L.d, kunci = this.lapTerkunci(d) && d.status !== 'Cek ulang', p = el.createDiv({ cls: 'docu-panel docu-lh-laci' });
-    p.createDiv({ cls: 'docu-panel-title', text: 'Hitung uang di laci' });
-    const f = p.createDiv({ cls: 'docu-field' }); f.createEl('label', { text: 'Uang yang ada di laci', attr: { for: 'lh-laci' } });
-    const w = f.createDiv({ cls: 'docu-money is-besar' }); w.createSpan({ text: 'Rp' }); const i = w.createEl('input', { type: 'text', attr: { id: 'lh-laci', inputmode: 'numeric', placeholder: 'Hitung lalu ketik di sini' } });
-    i.value = L.fisik === '' ? '' : angka(L.fisik); i.disabled = kunci;
-    const st = p.createDiv({ cls: 'docu-lh-cocok' }), fa = p.createDiv({ cls: 'docu-field' }); fa.createEl('label', { text: 'Alasan selisih *', attr: { for: 'lh-alasan' } });
-    const al = fa.createEl('input', { type: 'text', attr: { id: 'lh-alasan', placeholder: 'mis. salah kembalian' } }); al.value = L.alasan || ''; al.disabled = kunci; al.oninput = () => { L.alasan = al.value; };
-    const minus = d.stok.filter((s) => s.sisa < 0);
-    const nilai = () => {
-      const kosong = L.fisik === '', x = kosong ? 0 : L.fisik - d.kas.akhir; st.empty(); st.className = 'docu-lh-cocok' + (kosong ? '' : x ? ' is-bad' : ' is-ok');
-      st.setText(minus.length ? 'Stok minus: ' + minus.map((s) => s.nama + ' ' + s.sisa).join(', ') + '. Perbaiki dulu.' : kosong ? 'Saldo menurut laporan ' + this.money(d.kas.akhir) : x ? 'Uang di laci ' + (x < 0 ? 'kurang ' : 'lebih ') + rp(Math.abs(x)) : 'Cocok');
-      if (minus.length) st.addClass('is-bad'); fa.toggleClass('is-hidden', !x);
-    };
-    i.oninput = () => { const a = i.value.replace(/\D/g, ''); L.fisik = a === '' ? '' : Number(a); i.value = a === '' ? '' : angka(L.fisik); nilai(); };
-    nilai();
-    if (kunci) return;
-    const err = p.createDiv({ cls: 'docu-form-err', attr: { role: 'alert' } });
-    const b = this.btn(p, d.laporan ? 'Simpan ulang laporan' : 'Simpan laporan', 'check', async () => {
-      if (L.isian && this.wide) { err.setText('Masih ada isian yang belum disimpan. Simpan atau batalkan dulu.'); return; }
-      if (L.fisik === '') { err.setText('Isi dulu uang di laci.'); i.focus(); return; }
-      if (L.fisik !== d.kas.akhir && !String(L.alasan || '').trim()) { err.setText('Uang di laci tidak sama dengan laporan. Isi alasannya dulu.'); al.focus(); return; }
-      b.disabled = true;
-      try { const r = await this.p.api.write('simpanLaporan', { cabang: L.cab, tanggal: L.tgl, fisik: L.fisik, alasan: L.fisik !== d.kas.akhir ? L.alasan : '' }, 'Laporan ' + L.tgl); L.dampak = ''; if (r.isi) { this.terimaLaporan(r.isi); this.renderContent(true); } else await this.muatLaporan(true); new Notice('Laporan ' + fmtYmd(L.tgl) + ' tersimpan'); this.refresh(false, true); }
-      catch (e) { err.setText(e.message); b.disabled = false; }
-    }, 'docu-btn-primary docu-lh-simpan');
-  }
-  panelStok(el, L) {
-    const p = el.createDiv({ cls: 'docu-panel' }); p.createDiv({ cls: 'docu-panel-title', text: 'Stok, dihitung otomatis' });
-    const t = p.createDiv({ cls: 'docu-table-wrap' }).createEl('table', { cls: 'docu-table is-compact docu-lh-stok' });
-    const h = t.createEl('thead').createEl('tr'); ['Barang', 'Awal', 'Masuk', 'Keluar', 'Sisa'].forEach((x) => h.createEl('th', { text: x }));
-    const b = t.createEl('tbody');
-    L.d.stok.forEach((s) => { const r = b.createEl('tr', { cls: s.masuk || s.keluar ? 'is-gerak' : '' }); r.createEl('td', { cls: 'docu-strong', text: s.nama }); [s.awal, s.masuk || '', s.keluar || ''].forEach((x) => r.createEl('td', { text: String(x) })); r.createEl('td', { cls: 'docu-strong' + (s.sisa < 0 ? ' is-down' : ''), text: s.sisa === 0 ? 'Habis' : String(s.sisa) }); });
+    this.catatDampak(L, r); L.isian = null; if (r.isi) this.terimaLaporan(r.isi); else await this.muatLaporan(false);
+    new Notice(hapus ? 'Catatan dihapus' : 'Tersimpan'); this.tutupIsian(); this.refresh(false, true);
   }
 
   /* ---------- laporan jadi: dilihat, dicetak, atau dikirim ---------- */
   laporanJadi(d) {
-    const tx = (j) => d.transaksi.filter((t) => t.jenis === j), k = d.kas;
-    const isi = (t) => (t.detail.lines || []).map((l) => l.nama + ' ' + l.qty).join(', ');
-    const nama = (t) => (t.ref && t.ref !== 'Pelanggan Umum' ? t.ref + ': ' : '');
-    const kas = [['Saldo awal', k.awal]];
-    if (k.penjualan) kas.push(['Penjualan tunai', k.penjualan]);
+    const tx = (j) => d.transaksi.filter((t) => t.jenis === j), k = d.kas, isi = (t) => (t.detail.lines || []).map((l) => l.nama + ' ' + l.qty).join(', '), nama = (t) => (t.ref && t.ref !== 'Pelanggan Umum' ? t.ref + ': ' : '');
+    const kas = [['Saldo awal', k.awal]]; if (k.penjualan) kas.push(['Penjualan tunai', k.penjualan]);
     tx('CICILAN').filter((t) => t.metode === 'Kas Laci').forEach((t) => kas.push([t.ref + ', bayar kredit', t.nominal]));
     d.transaksi.filter((t) => ['PENGELUARAN', 'KASBON', 'TRANSFER_KAS', 'UANG_MASUK', 'UANG_KELUAR', 'GAJI', 'DP_PESANAN', 'REFUND_DP', 'OPNAME_KAS'].indexOf(t.jenis) >= 0 && (t.metode === 'Kas Laci' || t.jenis === 'TRANSFER_KAS')).forEach((t) => { const b = this.barisLap(t); if (b[2]) kas.push([b[0], b[2]]); });
-    const rinci = kas.reduce((a, x) => a + x[1], 0); if (rinci !== k.akhir) kas.push(['Lain-lain', k.akhir - rinci]);
-    kas.push(['Saldo akhir', k.akhir, 1]);
-    if (d.laporan) { kas.push(['Uang di laci', d.laporan.kasFisik, 1]); if (d.laporan.selisih) kas.push(['Selisih (' + d.laporan.alasan + ')', d.laporan.selisih]); }
+    const rinci = kas.reduce((a, x) => a + x[1], 0); if (rinci !== k.akhir) kas.push(['Lain-lain', k.akhir - rinci]); kas.push(['Saldo akhir', k.akhir, 'akhir']);
+    if (d.laporan) kas.push(d.laporan.selisih ? ['Uang di laci', angka(d.laporan.kasFisik) + ' (' + (d.laporan.selisih < 0 ? 'kurang ' : 'lebih ') + angka(Math.abs(d.laporan.selisih)) + ')', 'tebal'] : ['Uang di laci', 'Cocok', 'hijau']); if (d.laporan && d.laporan.selisih) kas.push(['Alasan', d.laporan.alasan]);
     const trf = tx('PENJUALAN').filter((t) => ['Transfer', 'QRIS'].indexOf(t.metode) >= 0).map((t) => [nama(t) + isi(t), t.nominal]).concat(tx('CICILAN').filter((t) => t.metode !== 'Kas Laci').map((t) => [t.ref + ', bayar kredit', t.nominal]), tx('UANG_MASUK').filter((t) => t.metode !== 'Kas Laci').map((t) => [t.deskripsi, t.nominal]));
-    const kr = tx('PENJUALAN').filter((t) => t.metode === 'Kredit').map((t) => [nama(t) + isi(t), t.nominal]);
-    const stok = d.stok.map((s) => [s.nama, s.awal + s.masuk + (s.keluar ? ' - ' + s.keluar : '') + (s.masuk ? ' (masuk ' + s.masuk + ')' : ''), s.sisa ? String(s.sisa) : 'habis']);
-    const judul = 'Laporan ' + d.cabang + ' ' + tglPendek(d.tanggal) + '-' + d.tanggal.slice(0, 4), bag = [['KAS LACI', kas], ['MASUK LEWAT TRANSFER', trf], ['KREDIT BARU', kr]].filter((x) => x[1].length);
-    const T = ['*LAPORAN ' + d.cabang.toUpperCase() + '*', fmtYmd(d.tanggal) + (d.status === 'Tersimpan' ? '' : ' (belum disimpan)'), '', '*STOK*'];
-    stok.forEach((s) => T.push(s[0] + ': ' + (s[1] === s[2] || s[1] === '0' ? '' : s[1] + ' = ') + s[2])); T.push('Total keluar ' + d.keluar);
-    bag.forEach((g) => { T.push('', '*' + g[0] + '*'); g[1].forEach((x) => T.push(x[0] + ': ' + angkaMin(x[1]))); });
-    const teks = T.join('\n');
-    const tabel = (rows) => '<table>' + rows.map((x) => '<tr' + (x[2] === 1 ? ' class="b"' : '') + '>' + x.filter((y, i) => !(i === 2 && y === 1)).map((y, i) => '<td' + (i ? ' class="r"' : '') + '>' + esc(typeof y === 'number' ? angkaMin(y) : y) + '</td>').join('') + '</tr>').join('') + '</table>';
-    const html = '<div class="c b big">LAPORAN ' + esc(d.cabang.toUpperCase()) + '</div><div class="c">' + esc(fmtYmd(d.tanggal)) + '</div><hr><div class="b">STOK</div>' + tabel(stok) + '<div class="b">Total keluar ' + d.keluar + '</div>' + bag.map((g) => '<hr><div class="b">' + g[0] + '</div>' + tabel(g[1])).join('');
+    const kr = tx('PENJUALAN').filter((t) => t.metode === 'Kredit').map((t) => [nama(t) + isi(t), t.nominal]); if (kr.length > 1) kr.push(['Total', d.kreditBaru, 'tebal']);
+    const lns = tx('CICILAN').map((t) => { const s = d.piutang.find((x) => x.id === t.detail.piutangId); return [t.ref + (t.detail.tanggalKredit ? ', kredit ' + tglPendek(t.detail.tanggalKredit) : ''), s ? 'Sisa ' + angka(s.sisa) : 'Lunas', s ? '' : 'hijau']; });
+    const stok = d.stok.map((s) => { const a = s.awal + s.masuk; return [s.nama, (s.masuk ? s.awal + '+' + s.masuk : a) + (s.keluar ? '-' + s.keluar : ''), s.sisa ? String(s.sisa) : 'habis', s.masuk || s.keluar]; });
+    const bag = [['Kas laci', kas], ['Lewat transfer', trf], ['Kredit baru', kr], ['Kredit dibayar', lns]].filter((x) => x[1].length), f = (y) => (typeof y === 'number' ? angkaMin(y) : y), judul = 'Laporan ' + d.cabang + ', ' + tglAngka(d.tanggal), sub = tglPanjang(d.tanggal).split(',')[0] + ', dibuat otomatis oleh DocUsaha' + (d.status === 'Tersimpan' ? '' : ' (belum disimpan)');
+    const T = ['*' + judul + '*', '', '*Stok barang*']; stok.forEach((s) => T.push(s[0] + ': ' + (s[3] ? s[1] + ' = ' : '') + s[2])); T.push('Total keluar ' + d.keluar); bag.forEach((g) => { T.push('', '*' + g[0] + '*'); g[1].forEach((x) => T.push(x[0] + ': ' + f(x[1]))); }); const teks = T.join('\n');
+    const html = '<h1>' + esc(judul) + '</h1><div class="s">' + esc(sub) + '</div><div class="k"><div><h2>Stok barang</h2><table class="g">' + stok.map((s) => '<tr><td><b>' + esc(s[0]) + '</b></td><td class="r m">' + (s[3] ? esc(s[1]) : '') + '</td><td class="r"><b>' + esc(s[2]) + '</b></td></tr>').join('') + '</table><p><b>Total keluar ' + d.keluar + '</b></p></div><div>' + bag.map((g) => '<h2>' + g[0] + '</h2><table>' + g[1].map((x) => '<tr class="' + (x[2] || '') + '"><td>' + esc(x[0]) + '</td><td class="r">' + esc(f(x[1])) + '</td></tr>').join('') + '</table>').join('') + '</div></div>';
     const m = new DocModal(this.app), v = this;
     m.onOpen = function () {
-      m.modalEl.addClass('docu-modal', 'docu-lh-jadi'); m.titleEl.setText('Laporan ' + d.cabang + ', ' + fmtYmd(d.tanggal));
-      const w = m.contentEl.createDiv({ cls: 'docu-lh-jadi-isi' });
-      const kolom = (el, jd, rows, akhir) => { const p = el.createDiv({ cls: 'docu-lh-jadi-sek' }); p.createDiv({ cls: 'docu-panel-title', text: jd }); rows.forEach((x) => { const r = p.createDiv({ cls: 'docu-row docu-lh-kas' + (x[2] === 1 ? ' is-akhir' : '') }); r.createSpan({ text: x[0] }); if (rows === stok) r.createSpan({ cls: 'docu-muted', text: x[1] === x[2] || x[1] === '0' ? '' : x[1] }); r.createSpan({ cls: rows === stok ? 'docu-strong' : '', text: rows === stok ? x[2] : v.hide() ? '••••' : angkaMin(x[1]) }); }); if (akhir) { const r = p.createDiv({ cls: 'docu-row docu-lh-kas is-akhir' }); r.createSpan({ text: akhir[0] }); r.createSpan({ text: akhir[1] }); } };
-      kolom(w.createDiv(), 'Stok barang', stok, ['Total keluar', String(d.keluar)]);
-      const kn = w.createDiv(); const nm = { 'KAS LACI': 'Kas laci', 'MASUK LEWAT TRANSFER': 'Masuk lewat transfer', 'KREDIT BARU': 'Kredit baru' }; bag.forEach((g) => kolom(kn, nm[g[0]], g[1]));
-      const bar = m.contentEl.createDiv({ cls: 'docu-form-actions is-wrap' });
-      v.btn(bar, 'Kirim WA', 'message-circle', () => bukaWA('', teks)); v.btn(bar, 'Salin', 'copy', () => salin(teks.replace(/\*/g, '')));
-      v.btn(bar, 'Cetak', 'printer', () => { if (Platform.isMobile) v.cetak(html, teks.replace(/\*/g, ''), judul); else cetakHTML(html, 'A5'); }, 'docu-btn is-primary');
-    };
-    m.open();
+      m.modalEl.addClass('docu-modal', 'dz-jadi'); m.titleEl.setText(judul); const w = m.contentEl; w.createDiv({ cls: 'dz-redup', text: sub }); const g = w.createDiv({ cls: 'dz-jadi-g' }), a = g.createDiv(), b = g.createDiv();
+      a.createDiv({ cls: 'dz-h2', text: 'Stok barang' }); stok.forEach((s) => { const r = a.createDiv({ cls: 'dz-jadi-s' }); r.createSpan({ cls: 'dz-tebal', text: s[0] }); r.createSpan({ cls: 'dz-redup', text: s[3] ? String(s[1]) : '' }); r.createSpan({ cls: 'dz-tebal', text: s[2] }); }); a.createDiv({ cls: 'dz-tebal dz-jarak', text: 'Total keluar ' + d.keluar });
+      bag.forEach((q) => { const p = b.createDiv({ cls: 'dz-jadi-b' }); p.createDiv({ cls: 'dz-h2', text: q[0] }); q[1].forEach((x) => v.baris2(p, x[0], typeof x[1] === 'number' ? v.nn(x[1]) : x[1], 'is-polos' + (x[2] ? ' is-' + x[2] : ''))); });
+      const k2 = m.contentEl.createDiv({ cls: 'dz-kelompok dz-jarak' }); v.tmb(k2, 'Cetak', 'is-utama', () => cetakLaporan(html, judul)); v.tmb(k2, 'Kirim WA', 'is-biasa', () => bukaWA('', teks)); v.tmb(k2, 'Salin', 'is-biasa', () => salin(teks.replace(/\*/g, '')));
+    }; m.open();
   }
 
-  /* ---------- laporan lama ---------- */
+  /* ---------- ubah laporan lama ---------- */
+  async muatLama() {
+    const t = this.s.lamaTgl; this.s.lamaD = null; if (!t) return;
+    try { const d = await this.p.api.call('laporanHarian', { cabang: this.lapCab(), tanggal: t }); if (this.s.lamaTgl === t) this.s.lamaD = d; } catch (e) { this.s.lamaD = { err: e.message }; }
+    if (this.s.screen === 'laporanlama') this.renderContent(true);
+  }
+  async aksiLama(aksi, p) {
+    await this.p.api.call(aksi, Object.assign({ cabang: this.lapCab(), tanggal: this.s.lamaTgl }, p)); this.s.lap = null; this.s.lamaAlasan = ''; this.loadX('daftarLaporan', 'lapLama', { cabang: this.lapCab() }); this.muatLama(); this.refresh(false, true);
+  }
   scrLaporanLama(c) {
-    this.appBar(c, 'Laporan lama', (a) => this.btn(a, 'Hari ini', 'file-text', () => this.bukaLaporan(), 'docu-btn is-primary-soft'));
-    const body = c.createDiv({ cls: 'docu-pad' }), x = this.s.lapLama;
-    if (!x) { body.createDiv({ cls: 'docu-spinner' }); return; } if (x.err) { this.empty(body, x.err, 'triangle-alert'); return; }
-    const belum = x.hari.filter((h) => h.status !== 'Tersimpan').length;
-    body.createDiv({ cls: 'docu-muted', text: 'Cabang ' + x.cabang + (x.awal ? ', mulai ' + fmtYmd(x.awal.tanggal) : ', 14 hari terakhir') + '. ' + (belum ? belum + ' hari belum disimpan atau perlu dicek.' : 'Semua sudah disimpan.') });
-    let bln = '', box = null;
-    x.hari.forEach((h) => {
-      const b = h.tanggal.slice(0, 7); if (b !== bln) { bln = b; body.createDiv({ cls: 'docu-stitle', text: BULAN[Number(b.slice(5)) - 1] + ' ' + b.slice(0, 4) }); box = body.createDiv({ cls: 'docu-slist' }); }
-      const r = box.createDiv({ cls: 'docu-slist-item docu-lh-lama' }); const k = r.createDiv({ cls: 'docu-grow docu-lh-lama-info' }); k.createDiv({ cls: 'docu-strong docu-lh-lama-tgl', text: fmtYmd(h.tanggal).replace(/ \d{4}$/, '') });
-      k.createDiv({ cls: 'docu-muted', text: h.transaksi ? 'Keluar ' + h.keluar + (h.selisih ? ', selisih ' + this.money(h.selisih) : '') : 'Tidak ada catatan' }); r.createSpan({ cls: 'docu-lh-uang', text: this.money(h.kas) }); this.statusLap(r, h.status);
-      r.onclick = () => this.bukaLaporan(h.tanggal);
-    });
+    const x = this.s.lapLama, own = this.isOwner(), t = this.s.lamaTgl, hpRinci = !this.wide && t;
+    this.appBar(c, 'Ubah laporan lama', (a) => { if (this.wide && own) this.tmb(a, 'Data awal', 'is-biasa', () => this.go('dataawal')); }, t ? 'Laporan ' + tglAngka(t) : 'Pilih tanggal laporannya');
+    const body = c.createDiv({ cls: 'dz-isi' }); if (this.tunggu(body, x)) return;
+    const g = body.createDiv({ cls: 'dz-kolom is-lama' });
+    if (!hpRinci) {
+      const k = this.kartu(g, 'Pilih tanggal'), l = k.createDiv({ cls: 'dz-gulir' });
+      x.hari.forEach((h) => { const r = l.createDiv({ cls: 'dz-pilih' + (h.tanggal === t ? ' is-on' : ''), attr: { role: 'button', tabindex: '0' } }); r.createSpan({ cls: 'dz-15 dz-tebal', text: tglPendek(h.tanggal) + (h.tanggal.slice(0, 4) !== this.lapHari().slice(0, 4) ? '-' + h.tanggal.slice(0, 4) : '') }); this.lencana(r, h.status); r.onclick = () => { this.s.lamaTgl = h.tanggal; this.s.lamaAlasan = ''; this.renderContent(true); this.muatLama(); }; r.onkeydown = (e) => { if (e.key === 'Enter') r.onclick(); }; });
+      if (!this.wide && own) this.kaki = (el) => this.tmb(el, 'Data awal', 'is-lembut is-penuh', () => this.go('dataawal'));
+      if (!this.wide) return;
+    }
+    const R = g.createDiv({ cls: 'dz-kol' }), d = this.s.lamaD; if (!t) { this.kartu(R).createDiv({ cls: 'dz-redup', text: 'Pilih tanggal di sebelah kiri untuk melihat atau mengubah laporannya.' }); return; }
+    if (this.tunggu(R, d)) return;
+    const lp = d.laporan, st = lp ? lp.status : 'Belum', tp = tglPendek(t), k = this.kartu(R, st === 'Dibuka' ? 'Laporan ' + tp + ' sedang diubah' : 'Laporan ' + tp), buka = () => this.bukaLaporan(t);
+    if (!lp) { k.createDiv({ cls: 'dz-redup', text: 'Laporan ini belum pernah disimpan, jadi bisa langsung diisi.' }); this.tmb(k.createDiv(), 'Buka laporan', 'is-utama', buka); return; }
+    const tb = k.createEl('table', { cls: 'dz-tabel is-ubah' }), h = tb.createEl('thead').createEl('tr'); ['Yang ikut berubah', 'Waktu disimpan', 'Sekarang'].forEach((y) => h.createEl('th', { text: y })); const b = tb.createEl('tbody'), brs = (...y) => { const r = b.createEl('tr'); y.forEach((z) => r.createEl('td', { text: z })); };
+    brs('Total keluar ' + tp, String(lp.keluar), String(d.keluar)); brs('Saldo kas ' + tp, this.nn(lp.kasSistem), this.nn(d.kas.akhir)); const beda = d.kas.akhir - lp.kasSistem; if (beda) brs('Saldo kas sampai hari ini', '', (beda > 0 ? 'Naik ' : 'Turun ') + this.nn(Math.abs(beda)));
+    const da = (this.s.dampakUbah || {})[this.lapCab() + '|' + t] || {}; Object.keys(da).forEach((n) => brs('Sisa ' + n + ' sampai hari ini', '', (da[n] > 0 ? 'Naik ' : 'Turun ') + Math.abs(da[n])));
+    const jalan = (fn) => async (bt) => { bt.disabled = true; try { await fn(); } catch (e) { new Notice(e.message, 7000); bt.disabled = false; } }, tombol = [];
+    if (st === 'Dibuka') tombol.push(['Lanjut ke laporan', 'is-utama', buka]);
+    else if (st === 'Minta diubah') { const q = lp.riwayat[lp.riwayat.length - 1] || {}; k.createDiv({ cls: 'dz-kuning', text: (q.user || 'Admin') + ' minta mengubah laporan ini: ' + (q.alasan || '-') }); if (own) tombol.push(['Izinkan', 'is-utama', jalan(() => this.aksiLama('bukaLaporan', { alasan: q.alasan }))], ['Tolak', 'is-biasa', jalan(() => this.aksiLama('bukaLaporan', { tolak: true }))]); else k.createDiv({ cls: 'dz-redup', text: 'Menunggu izin Owner.' }); }
+    else { this.inTeks(this.label(k, 'Alasan perubahan, wajib diisi'), this.s.lamaAlasan, (y) => { this.s.lamaAlasan = y; }, { ph: 'mis. salah ketik jumlah', cls: this.wide ? '' : 'is-tinggi' }); tombol.push([own ? 'Buka untuk diubah' : 'Ajukan perubahan', 'is-utama', jalan(async () => { if (!String(this.s.lamaAlasan || '').trim()) throw new Error('Isi alasan perubahan dulu.'); const al = this.s.lamaAlasan; await this.aksiLama(own ? 'bukaLaporan' : 'ajukanUbahLaporan', { alasan: al }); if (own) buka(); else new Notice('Permintaan dikirim ke Owner'); })]); }
+    if (this.wide) { const w = k.createDiv({ cls: 'dz-kelompok' }); tombol.forEach((y) => this.tmb(w, y[0], y[1], y[2])); if (st !== 'Dibuka') this.tmb(w, 'Lihat laporan', 'is-biasa', buka); } else { if (st !== 'Dibuka') this.tmb(R, 'Lihat laporan', 'is-lembut is-penuh', buka); if (tombol.length) this.kaki = (el) => tombol.forEach((y) => this.tmb(el, y[0], y[1] + ' is-penuh is-tinggi', y[2])); }
+    const cp = this.kartu(R, 'Catatan perubahan'); lp.riwayat.slice().reverse().forEach((y) => { const r = cp.createDiv({ cls: 'dz-catat' }), a = r.createDiv({ cls: 'docu-grow' }); a.createDiv({ text: y.ket }); if (y.alasan) a.createDiv({ cls: 'dz-redup', text: y.alasan }); const q = r.createDiv({ cls: 'dz-num' }); q.createDiv({ text: y.user }); q.createDiv({ cls: 'dz-redup', text: fmtWaktu(y.waktu, this.off()).replace(/^\w+, /, '').replace(/ \d{4} ·/, ',') }); });
+    cp.createDiv({ cls: 'dz-redup', text: 'Admin hanya bisa mengajukan perubahan. Owner yang menyetujui.' });
   }
 
   /* ---------- data awal ---------- */
   scrDataAwal(c) {
-    const x = this.s.awalX;
-    this.appBar(c, 'Isi data awal');
-    const body = c.createDiv({ cls: 'docu-pad docu-lh-awal' });
-    if (!x) { body.createDiv({ cls: 'docu-spinner' }); return; } if (x.err) { this.empty(body, x.err, 'triangle-alert'); return; }
-    const own = this.isOwner(), v = x.v || (x.v = { tanggal: x.awal ? x.awal.tanggal : this.lapHari(), kas: x.awal ? x.awal.kas : '', stok: Object.fromEntries(x.barang.map((b) => [b.sku, x.awal && x.awal.stok && x.awal.stok[b.sku] !== undefined ? x.awal.stok[b.sku] : x.awal ? '' : b.stok || ''])) });
-    if (!own) { this.empty(body, 'Data awal hanya bisa diisi oleh Owner.', 'lock'); return; }
-    if (this.s.cabang === 'SEMUA') { const f = body.createDiv({ cls: 'docu-field docu-lh-cab' }); f.createEl('label', { text: 'Cabang', attr: { for: 'lh-cab' } }); const s = f.createEl('select', { cls: 'dropdown', attr: { id: 'lh-cab' } }); this.s.data.cabangList.forEach((n) => { s.createEl('option', { text: n }).value = n; }); s.value = this.lapCab(); s.onchange = () => { this.s.lapCabang = s.value; this.loadX('getDataAwal', 'awalX', { cabang: s.value }); }; }
-    else body.createDiv({ cls: 'docu-muted', text: 'Cabang ' + x.cabang + '. Diisi sekali, sebelum laporan pertama.' });
-    const g = body.createDiv({ cls: 'docu-lh-kolom is-awal' }), A = g.createDiv({ cls: 'docu-panel' }), B = g.createDiv({ cls: 'docu-panel' });
-    A.createDiv({ cls: 'docu-panel-title', text: 'Mulai dari' });
-    const f1 = A.createDiv({ cls: 'docu-field' }); f1.createEl('label', { text: 'Tanggal laporan pertama', attr: { for: 'lh-mulai' } }); const ti = f1.createEl('input', { type: 'date', attr: { id: 'lh-mulai', max: this.lapHari() } }); ti.value = v.tanggal; ti.onchange = () => { v.tanggal = ti.value; jd(); };
-    const f2 = A.createDiv({ cls: 'docu-field' }); f2.createEl('label', { text: 'Uang di laci sebelum toko buka hari itu', attr: { for: 'lh-kas0' } }); const w = f2.createDiv({ cls: 'docu-money' }); w.createSpan({ text: 'Rp' }); const ki = w.createEl('input', { type: 'text', attr: { id: 'lh-kas0', inputmode: 'numeric', placeholder: '0' } }); ki.value = v.kas === '' ? '' : angka(v.kas); ki.oninput = () => { const a = ki.value.replace(/\D/g, ''); v.kas = a === '' ? '' : Number(a); ki.value = a === '' ? '' : angka(v.kas); };
-    A.createDiv({ cls: 'docu-field-info', text: 'Angka ini menjadi saldo dan stok awal hari pertama. Hari berikutnya terisi sendiri.' });
-    A.createDiv({ cls: 'docu-panel-title docu-lh-jarak', text: 'Kredit lama' }); A.createDiv({ cls: 'docu-muted', text: 'Kredit sebelum tanggal mulai. Boleh diisi sekarang atau nanti dari menu Kredit.' });
-    this.btn(A, 'Tambah kredit lama', 'plus', () => this.formKreditLama(x.cabang), 'docu-btn');
-    const jt = B.createDiv({ cls: 'docu-panel-title' }), jd = () => jt.setText('Stok awal barang, pagi ' + (v.tanggal ? tglPendek(v.tanggal) : '')); jd();
-    const gs = B.createDiv({ cls: 'docu-lh-stokawal' });
-    x.barang.forEach((b) => { const r = gs.createEl('label', { cls: 'docu-lh-sa' }); r.createSpan({ cls: 'docu-strong', text: b.nama }); const i = r.createEl('input', { type: 'number', attr: { min: '0', inputmode: 'numeric', placeholder: '0' } }); i.value = v.stok[b.sku]; i.oninput = () => { v.stok[b.sku] = i.value === '' ? '' : Number(i.value); }; });
-    B.createDiv({ cls: 'docu-muted', text: 'Barang yang kosong dianggap 0. Barang baru bisa ditambah dari menu Stok Barang.' });
-    const err = body.createDiv({ cls: 'docu-form-err', attr: { role: 'alert' } });
-    const b = this.btn(body, x.awal ? 'Simpan perubahan' : 'Simpan dan mulai', 'check', () => {
-      if (!v.tanggal) { err.setText('Tanggal laporan pertama belum diisi.'); return; } if (v.kas === '') { err.setText('Uang di laci belum diisi. Ketik 0 kalau memang kosong.'); return; }
-      const kirim = async () => {
-        b.disabled = true; err.setText('');
-        try { const stok = {}; x.barang.forEach((y) => { stok[y.sku] = Number(v.stok[y.sku]) || 0; }); await this.p.api.call('simpanDataAwal', { cabang: x.cabang, tanggal: v.tanggal, kas: v.kas, stok: stok }); new Notice('Data awal tersimpan'); await this.refresh(false, true); this.s.stack = []; this.bukaLaporan(v.tanggal); }
-        catch (e) { err.setText(e.message); b.disabled = false; }
-      };
-      if (x.awal) new ConfirmModal(this.app, 'Ubah data awal?', 'Saldo dan stok semua hari sejak ' + fmtYmd(v.tanggal) + ' dihitung ulang. Laporan yang sudah disimpan akan ditandai "Cek ulang".', 'Simpan perubahan', kirim).open(); else kirim();
-    }, 'docu-btn-primary');
-  }
-  formKreditLama(cab, selesai) {
-    const buat = (awal) => {
-      let lagi = false;
-      const m = new FormModal(this.app, { title: 'Tambah kredit lama', icon: 'credit-card', submit: 'Simpan', values: awal || {}, intro: 'Untuk kredit yang sudah ada sebelum memakai Laporan Harian. Tidak mengubah stok dan kas.',
-        fields: this.fields([cab ? null : this.cabField(), { key: 'nama', label: 'Nama pelanggan', required: true, full: true, datalist: this.s.data.pelanggan.map((x) => x.nama) }, { key: 'tanggal', label: 'Tanggal kredit', type: 'date', required: true }, { key: 'total', label: 'Jumlah kredit', type: 'money', required: true },
-          { key: 'terbayar', label: 'Sudah dibayar, boleh kosong', type: 'money' }, { key: 'catatan', label: 'Catatan, boleh kosong' }]),
-        extra: (el) => { const r = el.createDiv({ cls: 'docu-lh-total' }); r.createSpan({ text: 'Sisa kredit' }); this._sisaKL = r.createSpan({ cls: 'docu-lh-besar' }); },
-        onUpdate: (f) => { if (this._sisaKL) this._sisaKL.setText(rp((f.vals.total || 0) - (f.vals.terbayar || 0))); },
-        onSubmit: async (v) => { try { await this.p.api.write('kreditLama', Object.assign({ cabang: cab }, v), 'Kredit lama ' + v.nama); } catch (e) { lagi = false; throw e; } new Notice('Kredit ' + v.nama + ' tersimpan'); this.refresh(false, true); if (this.s.screen === 'kredit') this.loadScreenData('kredit'); if (selesai) selesai(); if (lagi) setTimeout(() => buat({}), 50); } });
-      m.open();
-      const b = createEl('button', { text: 'Simpan & tambah lagi' }); m.btn.parentElement.insertBefore(b, m.btn); b.onclick = () => { lagi = true; m.submit(); };
+    const x = this.s.awalX, own = this.isOwner(), siap = x && !x.err && own; let simpan; const T = this.wide ? '' : 'is-tinggi', nama = siap && x.awal ? 'Simpan perubahan' : 'Simpan dan mulai';
+    this.appBar(c, 'Isi data awal', (a) => { if (this.wide && siap) this.tmb(a, nama, 'is-utama', (b) => simpan(b)); }, x && x.awal ? 'Mengubahnya akan menghitung ulang semua laporan.' : 'Diisi sekali, sebelum laporan pertama.');
+    const body = c.createDiv({ cls: 'dz-isi' }); if (this.tunggu(body, x)) return; if (!own) { this.empty(body, 'Data awal hanya bisa diisi oleh Owner.', 'lock'); return; }
+    const v = x.v || (x.v = { tanggal: x.awal ? x.awal.tanggal : this.lapHari(), kas: x.awal ? x.awal.kas : '', stok: Object.fromEntries(x.barang.map((b) => [b.sku, x.awal && x.awal.stok && x.awal.stok[b.sku] !== undefined ? x.awal.stok[b.sku] : x.awal ? '' : b.stok || ''])) });
+    if (this.s.cabang === 'SEMUA') this.inPilih(this.label(this.kartu(body), 'Cabang'), this.s.data.cabangList, this.lapCab(), (n) => { this.s.lapCabang = n; this.loadX('getDataAwal', 'awalX', { cabang: n }); }, { cls: T });
+    const err = body.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } }), g = body.createDiv({ cls: 'dz-kolom is-awal' }), A = this.kartu(g, 'Mulai dari');
+    const ti = this.inTeks(this.label(A, 'Tanggal laporan pertama'), v.tanggal, (y) => { v.tanggal = y; }, { type: 'date', cls: T }); ti.setAttr('max', this.lapHari());
+    this.inAngka(this.label(A, 'Uang di laci saat mulai'), v.kas, (n) => { v.kas = n; }, { cls: T, nol: true });
+    A.createDiv({ cls: 'dz-hijau-muda', text: 'Angka ini menjadi stok awal dan saldo awal hari pertama. Hari berikutnya terisi sendiri.' });
+    A.createDiv({ cls: 'dz-h3 dz-jarak', text: 'Kredit lama' }); A.createDiv({ cls: 'dz-redup', text: 'Boleh diisi sekarang atau nanti dari halaman Kredit.' }); this.tmb(A.createDiv(), 'Tambah kredit lama', 'is-lembut', () => this.go('kreditlama'));
+    const B = this.kartu(g, 'Stok awal barang'), s = B.createDiv({ cls: 'dz-stokawal' }); x.barang.forEach((b) => { const r = s.createEl('label'); r.createSpan({ cls: 'dz-15 dz-tebal', text: b.nama }); this.inAngka(r, v.stok[b.sku], (n) => { v.stok[b.sku] = n; }, { nol: true, cls: 'is-kanan' }); });
+    const lk = B.createEl('a', { cls: 'dz-tautan', text: 'Barangnya belum ada di sini? Tambah barang' }); lk.onclick = () => this.go('daftarbarang');
+    simpan = (b) => {
+      const salah = !v.tanggal ? 'Tanggal laporan pertama belum diisi.' : v.kas === '' ? 'Uang di laci belum diisi. Ketik 0 kalau memang kosong.' : ''; err.setText(salah); if (salah) { new Notice(salah); return; }
+      const kirim = async () => { b.disabled = true; try { const stok = {}; x.barang.forEach((y) => { stok[y.sku] = Number(v.stok[y.sku]) || 0; }); await this.p.api.call('simpanDataAwal', { cabang: x.cabang, tanggal: v.tanggal, kas: v.kas, stok: stok }); new Notice('Data awal tersimpan'); await this.refresh(false, true); this.s.stack = []; this.bukaLaporan(v.tanggal); } catch (e) { err.setText(e.message); new Notice(e.message, 7000); b.disabled = false; } };
+      if (x.awal) new ConfirmModal(this.app, 'Ubah data awal?', 'Saldo dan stok semua hari sejak ' + tglAngka(v.tanggal) + ' dihitung ulang. Laporan yang sudah disimpan akan ditandai "Cek ulang".', 'Simpan perubahan', kirim).open(); else kirim();
     };
-    buat();
+    this.kaki = (el) => this.tmb(el, nama, 'is-utama is-penuh is-tinggi', (b) => simpan(b));
   }
 
-  /* ---------------- KREDIT (v1.4: per nama, lunas & belum lunas) ---------------- */
+  /* ---------- daftar barang ---------- */
+  scrDaftarBarang(c) {
+    const cab = this.lapCab(), own = this.isOwner(), T = this.wide ? '' : 'is-tinggi', list = this.s.data.barang.filter((b) => b.cabang === cab), bh = (n) => (n ? this.nn(n) : 'Belum diisi');
+    this.appBar(c, 'Daftar barang ' + cab, null, cab === 'Berau' ? 'Nama barang mengikuti laporan Berau, semua huruf kapital.' : 'Barang di Cabang ' + cab + '.');
+    const body = c.createDiv({ cls: 'dz-isi' }), g = body.createDiv({ cls: 'dz-kolom is-barang' }), k = this.kartu(g), t = k.createDiv({ cls: 'dz-gulir-x' }).createEl('table', { cls: 'dz-tabel is-barang' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Kelompok', 'Harga grosir', 'Harga eceran', 'Stok'].forEach((x) => h.createEl('th', { text: x }));
+    const b = t.createEl('tbody'); list.forEach((x) => { const r = b.createEl('tr', { cls: own ? 'is-klik' : '' }); [x.nama, x.kategori, bh(x.hargaGrosir), bh(x.hargaEceran), x.stok ? String(x.stok) : 'Habis'].forEach((y) => r.createEl('td', { text: y })); if (own) r.onclick = () => this.formBarang(x); }); if (!own) return;
+    k.createDiv({ cls: 'dz-redup', text: 'Tekan barangnya untuk mengubah harga atau nama.' });
+    const v = this.s.barangBaru || (this.s.barangBaru = { nama: '', kategori: 'Gabus', hargaGrosir: '', hargaEceran: '', stokAwal: '' }), f = this.kartu(g, 'Tambah barang');
+    this.inTeks(this.label(f, 'Nama barang'), v.nama, (x) => { v.nama = x; }, { ph: cab === 'Berau' ? 'Otomatis huruf kapital' : '', cls: T + (cab === 'Berau' ? ' is-kapital' : '') }); this.inPilih(this.label(f, 'Kelompok'), ['Gabus', 'Lembaran'], v.kategori, (x) => { v.kategori = x; }, { cls: T });
+    const dua = f.createDiv({ cls: 'dz-duakol' }); this.inAngka(this.label(dua, 'Harga grosir'), v.hargaGrosir, (n) => { v.hargaGrosir = n; }, { cls: T }); this.inAngka(this.label(dua, 'Harga eceran'), v.hargaEceran, (n) => { v.hargaEceran = n; }, { cls: T }); this.inAngka(this.label(f, 'Stok sekarang'), v.stokAwal, (n) => { v.stokAwal = n; }, { cls: T });
+    f.createDiv({ cls: 'dz-redup', text: 'Harga dipakai untuk menandai harga yang salah ketik.' }); const err = f.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } });
+    this.tmb(f, 'Simpan barang', 'is-utama is-penuh', async (bt) => {
+      const nm = v.nama.trim(); if (!nm) { err.setText('Nama barang belum diisi.'); return; } if (list.some((x) => x.nama.trim().toUpperCase() === nm.toUpperCase())) { err.setText('Barang ' + nm.toUpperCase() + ' sudah ada.'); return; }
+      bt.disabled = true; try { await this.p.api.call('saveBarang', { cabang: cab, sku: nm.toUpperCase().replace(/[^A-Z0-9]/g, ''), nama: cab === 'Berau' ? nm.toUpperCase() : nm, kategori: v.kategori, satuan: v.kategori === 'Lembaran' ? 'lembar' : 'pcs', hargaGrosir: v.hargaGrosir || 0, hargaEceran: v.hargaEceran || 0, stokAwal: v.stokAwal || 0 }); this.s.barangBaru = null; new Notice('Barang tersimpan'); await this.refresh(false, true); this.renderContent(true); } catch (e) { err.setText(e.message); bt.disabled = false; }
+    });
+  }
+
+  /* ---------- tambah kredit lama ---------- */
+  scrKreditLama(c) {
+    const cab = this.lapCab(), T = this.wide ? '' : 'is-tinggi', v = this.s.klBaru || (this.s.klBaru = { nama: '', tanggal: '', total: '', terbayar: '', catatan: '' }), K = this.s.kreditX;
+    this.appBar(c, 'Tambah kredit lama', null, this.wide ? 'Untuk kredit yang sudah ada sebelum memakai Laporan Harian.' : 'Tidak mengubah stok dan kas');
+    const body = c.createDiv({ cls: 'dz-isi' }), g = body.createDiv({ cls: 'dz-kolom is-kl' }), k = this.kartu(g);
+    if (this.s.cabang === 'SEMUA') this.inPilih(this.label(k, 'Cabang'), this.s.data.cabangList, cab, (x) => { this.s.lapCabang = x; }, { cls: T });
+    const nm = this.inTeks(this.label(k, 'Nama pelanggan'), v.nama, (x) => { v.nama = x; }, { cls: T, saran: this.s.data.pelanggan.map((x) => x.nama) }); const q = k.createDiv({ cls: 'dz-tiga' }), sisa = () => sv.setText(angka((v.total || 0) - (v.terbayar || 0)));
+    this.inTeks(this.label(q, 'Tanggal kredit', 'is-tgl'), v.tanggal, (x) => { v.tanggal = x; }, { type: 'date', cls: T }).setAttr('max', this.lapHari()); this.inAngka(this.label(q, 'Jumlah kredit'), v.total, (n) => { v.total = n; sisa(); }, { cls: T }); this.inAngka(this.label(q, 'Sudah dibayar'), v.terbayar, (n) => { v.terbayar = n; sisa(); }, { cls: T });
+    this.inTeks(this.label(k, 'Catatan, boleh kosong'), v.catatan, (x) => { v.catatan = x; }, { ph: 'Misalnya nama barangnya', cls: T }); const sb = k.createDiv({ cls: 'dz-biru' }); sb.createSpan({ text: 'Sisa kredit' }); const sv = sb.createSpan({ cls: 'dz-19' }); sisa();
+    const err = k.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } }), simpan = (lagi) => async (b) => {
+      const s = !v.nama.trim() ? 'Nama pelanggan belum diisi.' : !v.tanggal ? 'Tanggal kredit belum diisi.' : !v.total ? 'Jumlah kredit belum diisi.' : ''; if (s) { err.setText(s); return; } b.disabled = true; err.setText('');
+      try { await this.p.api.write('kreditLama', { cabang: this.lapCab(), nama: v.nama, tanggal: v.tanggal, total: v.total, terbayar: v.terbayar || 0, catatan: v.catatan }, 'Kredit lama ' + v.nama); new Notice('Kredit ' + v.nama + ' tersimpan'); this.s.klBaru = null; this.refresh(false, true); const L = this.s.lap; if (L && L.d) { const d = await this.p.api.call('laporanHarian', { cabang: L.cab, tanggal: L.tgl }); this.terimaLaporan(d); } if (lagi) { await this.loadKredit(); this.renderContent(); } else this.back(); } catch (e) { err.setText(e.message); b.disabled = false; }
+    };
+    if (this.wide) { const w = k.createDiv({ cls: 'dz-kelompok' }); this.tmb(w, 'Simpan dan tambah lagi', 'is-utama', simpan(true)); this.tmb(w, 'Simpan', 'is-biasa', simpan(false)); setTimeout(() => nm.focus(), 0); } else { this.tmb(g, 'Simpan dan tambah lagi', 'is-lembut is-penuh', simpan(true)); this.kaki = (el) => this.tmb(el, 'Simpan', 'is-utama is-penuh is-tinggi', simpan(false)); }
+    const r = this.kartu(g, 'Tidak mengubah stok dan kas'); r.createDiv({ cls: 'dz-redup', text: 'Barangnya sudah keluar sebelum laporan pertama, jadi yang dicatat hanya sisa tagihannya. Pembayaran setelah ini masuk ke laporan seperti biasa.' });
+    const l = K && !K.err ? K.piutang.filter((x) => x.lama && x.cabang === cab) : []; if (l.length) { r.createDiv({ cls: 'dz-h2 dz-jarak', text: 'Sudah dimasukkan' }); l.sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1)).forEach((x) => { const z = r.createDiv({ cls: 'dz-brs' }), y = z.createSpan(); y.createEl('strong', { text: x.nama }); y.appendText ? y.appendText(', ' + tglPendek(x.tanggal)) : y.append(', ' + tglPendek(x.tanggal)); z.createSpan({ text: this.nn(x.total) }); }); this.baris2(r, 'Total', this.nn(l.reduce((a, x) => a + x.total, 0)), 'dz-tebal'); }
+  }
+
+  /* ---------------- KREDIT: per nama, lunas & belum lunas ---------------- */
   scrKredit(c) {
-    const own = this.isOwner(), K = this.s.kreditX;
-    this.appBar(c, 'Kredit (Piutang)', (a) => this.btn(a, this.wide ? 'Tambah kredit lama' : 'Kredit lama', 'plus', () => this.formKreditLama(this.s.cabang === 'SEMUA' ? '' : this.s.cabang), 'docu-btn is-primary-soft'));
-    const body = c.createDiv({ cls: 'docu-pad' });
-    if (!K) { body.createDiv({ cls: 'docu-spinner' }); return; } if (K.err) { this.empty(body, K.err, 'triangle-alert'); return; }
-    const m = {}; K.piutang.forEach((p) => { const k = p.cabang + '|' + p.nama.toLowerCase(); (m[k] = m[k] || { k: k, nama: p.nama, cabang: p.cabang, wa: '', list: [], sisa: 0 }).list.push(p); m[k].sisa += p.sisa; m[k].wa = m[k].wa || p.wa; });
+    const K = this.s.kreditX, siap = K && !K.err, m = {};
+    if (siap) K.piutang.forEach((p) => { const k = p.cabang + '|' + p.nama.toLowerCase(); (m[k] = m[k] || { k: k, nama: p.nama, cabang: p.cabang, wa: '', list: [], sisa: 0 }).list.push(p); m[k].sisa += p.sisa; m[k].wa = m[k].wa || p.wa; });
     const semua = Object.values(m).map((g) => { g.list.sort((a, b) => (a.tanggal < b.tanggal ? 1 : -1)); const buka = g.list.filter((p) => ['Lunas', 'Batal'].indexOf(p.status) < 0); g.lunas = !buka.length; g.tua = buka.length ? buka[buka.length - 1] : null; const by = [].concat.apply([], g.list.map((p) => p.riwayat.map((x) => x.tanggal))).sort(); g.akhir = by[by.length - 1] || ''; return g; })
       .sort((a, b) => a.lunas - b.lunas || (a.lunas ? (a.akhir < b.akhir ? 1 : -1) : (a.tua.tanggal > b.tua.tanggal ? 1 : -1)));
-    const blm = semua.filter((g) => !g.lunas), f = this.s.kreditFilter === 'jatuhtempo' ? 'belum' : this.s.kreditFilter;
-    const tt = body.createDiv({ cls: 'docu-lh-banner' }); const t0 = tt.createDiv({ cls: 'docu-grow' }); t0.createDiv({ cls: 'docu-muted', text: 'Total belum dibayar' }); t0.createDiv({ cls: 'docu-lh-besar', text: this.money(blm.reduce((a, g) => a + g.sisa, 0)) }); tt.createDiv({ cls: 'docu-muted', text: blm.length + ' nama belum lunas' });
-    const tabs = body.createDiv({ cls: 'docu-tabs' });
-    [['semua', 'Semua', semua.length], ['belum', 'Belum lunas', blm.length], ['lunas', 'Lunas', semua.length - blm.length]].forEach((t) => { const b = tabs.createEl('button', { cls: f === t[0] ? 'is-active' : '', text: t[1] + ' (' + t[2] + ')' }); b.onclick = () => { this.s.kreditFilter = t[0]; this.renderContent(true); }; });
-    const cr = body.createDiv({ cls: 'docu-search is-ks' }); ic(cr.createSpan({ cls: 'docu-search-ic' }), 'search'); const qi = cr.createEl('input', { type: 'search', attr: { placeholder: 'Cari nama…', 'aria-label': 'Cari nama' } }); qi.value = this.s.kreditQ || '';
-    const kol = body.createDiv({ cls: 'docu-lh-kolom is-kredit' }), kiri = kol.createDiv(), kanan = this.wide ? kol.createDiv() : null;
+    const blm = semua.filter((g) => !g.lunas), f = this.s.kreditFilter, total = blm.reduce((a, g) => a + g.sisa, 0), T = this.wide ? '' : 'is-tinggi', baru = () => this.go('kreditlama');
+    this.appBar(c, 'Kredit (Piutang)', (a) => { if (!this.wide) return; this.tmb(a, 'Tambah kredit lama', 'is-lembut', baru); const t = a.createDiv({ cls: 'dz-total' }); t.createDiv({ cls: 'dz-redup', text: 'Total belum dibayar' }); t.createDiv({ cls: 'dz-24', text: 'Rp' + this.nn(total) }); }, this.wide ? (this.s.cabang === 'SEMUA' ? 'Semua cabang' : 'Cabang ' + this.s.cabang) + ', ' + blm.length + ' nama belum lunas' : 'Belum dibayar Rp' + this.nn(total));
+    if (!this.wide) this.kaki = (el) => this.tmb(el, 'Tambah kredit lama', 'is-lembut is-penuh', baru);
+    const body = c.createDiv({ cls: 'dz-isi' }); if (this.tunggu(body, K)) return;
+    const g = body.createDiv({ cls: 'dz-kolom is-kredit' }), kiri = this.wide ? g.createDiv({ cls: 'dz-kartu is-rapat' }) : g.createDiv({ cls: 'dz-kol' }), atas = kiri.createDiv({ cls: 'dz-atas' });
+    const q = this.inTeks(atas, this.s.kreditQ, (x) => { this.s.kreditQ = x; gambar(); }, { ph: 'Cari nama', aria: 'Cari nama', cls: T }); q.type = 'search';
+    const tb = atas.createDiv({ cls: 'dz-kelompok is-tab' }); [['semua', 'Semua', semua.length], ['belum', 'Belum lunas', blm.length], ['lunas', 'Lunas', semua.length - blm.length]].forEach((t) => this.tmb(tb, t[1] + ' (' + t[2] + ')', f === t[0] ? 'is-utama' : 'is-biasa', () => { this.s.kreditFilter = t[0]; this.renderContent(true); }));
+    const daftar = kiri.createDiv({ cls: this.wide ? '' : 'dz-kartu is-rapat' }), kanan = this.wide ? g.createDiv({ cls: 'dz-kol' }) : null;
     const gambar = () => {
-      kiri.empty(); if (kanan) kanan.empty(); const q = (this.s.kreditQ || '').trim().toLowerCase();
-      const list = semua.filter((g) => (f === 'semua' || (f === 'lunas') === g.lunas) && (!q || g.nama.toLowerCase().indexOf(q) >= 0));
-      if (!list.length) { this.empty(kiri, q ? 'Nama tidak ditemukan.' : f === 'lunas' ? 'Belum ada kredit yang lunas.' : 'Tidak ada kredit yang belum lunas.', 'badge-check'); return; }
-      if (this.wide && !list.some((g) => g.k === this.s.kreditNama)) this.s.kreditNama = list[0].k;
-      const box = kiri.createDiv({ cls: 'docu-slist' });
-      list.forEach((g) => {
-        const on = this.s.kreditNama === g.k, r = box.createDiv({ cls: 'docu-slist-item docu-lh-nama' + (on ? ' is-on' : '') });
-        const x = r.createDiv({ cls: 'docu-grow' }); x.createDiv({ cls: 'docu-strong', text: g.nama }); x.createDiv({ cls: 'docu-muted', text: (this.s.cabang === 'SEMUA' ? g.cabang + ' · ' : '') + (g.lunas ? 'Terakhir bayar ' + (g.akhir ? tglPendek(g.akhir) : '-') : 'Sejak ' + tglPendek(g.tua.tanggal) + ', ' + g.tua.umurHari + ' hari') });
-        const y = r.createDiv({ cls: 'docu-lh-kanan-teks' }); y.createDiv({ cls: 'docu-lh-uang', text: this.money(g.sisa) }); y.createSpan({ cls: 'docu-badge ' + (g.lunas ? 'is-green' : 'is-orange'), text: g.lunas ? 'Lunas' : 'Belum lunas' });
-        r.onclick = () => { this.s.kreditNama = on && !this.wide ? '' : g.k; gambar(); };
-        if (on && !this.wide) this.rincianKredit(box.createDiv({ cls: 'docu-lh-rinci' }), g, own);
-      });
-      if (kanan) this.rincianKredit(kanan.createDiv({ cls: 'docu-panel' }), semua.find((g) => g.k === this.s.kreditNama), own);
-    };
-    qi.oninput = () => { this.s.kreditQ = qi.value; gambar(); };
-    gambar();
+      daftar.empty(); if (kanan) kanan.empty(); const s = (this.s.kreditQ || '').trim().toLowerCase(), list = semua.filter((x) => (f === 'semua' || (f === 'lunas') === x.lunas) && (!s || x.nama.toLowerCase().indexOf(s) >= 0));
+      if (!list.length) { daftar.createDiv({ cls: 'dz-kosong', text: s ? 'Nama tidak ditemukan.' : f === 'lunas' ? 'Belum ada kredit yang lunas.' : 'Tidak ada kredit yang belum lunas.' }); return; }
+      if (this.wide && !list.some((x) => x.k === this.s.kreditNama)) this.s.kreditNama = list[0].k;
+      list.forEach((x) => { const on = this.s.kreditNama === x.k, r = daftar.createDiv({ cls: 'dz-nm' + (on ? ' is-on' : ''), attr: { role: 'button', tabindex: '0' } }), a = r.createDiv({ cls: 'docu-grow' }); a.createDiv({ cls: 'dz-15 dz-tebal', text: x.nama + (this.s.cabang === 'SEMUA' ? ', ' + x.cabang : '') }); a.createDiv({ cls: 'dz-kecil', text: x.lunas ? 'Terakhir bayar ' + (x.akhir ? tglPendek(x.akhir) : '-') : 'Sejak ' + tglPendek(x.tua.tanggal) + ', ' + x.tua.umurHari + ' hari' }); const b = r.createDiv({ cls: 'dz-num' }); b.createDiv({ cls: 'dz-15 dz-tebal', text: this.nn(x.sisa) }); b.createDiv({ cls: x.lunas ? 'dz-lunas' : 'dz-belum', text: x.lunas ? 'Lunas' : 'Belum lunas' }); r.onclick = () => { this.s.kreditNama = on && !this.wide ? '' : x.k; this.s.bayarK = null; gambar(); }; r.onkeydown = (e) => { if (e.key === 'Enter') r.onclick(); }; if (on && !this.wide) this.rincianKredit(daftar.createDiv({ cls: 'dz-rinci' }), x); });
+      if (kanan) this.rincianKredit(this.kartu(kanan, '', 'is-20'), semua.find((x) => x.k === this.s.kreditNama));
+    }; gambar();
   }
-  rincianKredit(el, g, own) {
-    const h = el.createDiv({ cls: 'docu-lh-head' }); h.createDiv({ cls: 'docu-panel-title docu-grow', text: g.nama });
-    const buka = g.list.filter((p) => p.sisa > 0);
-    if (buka.length) this.btn(h, 'Tagih WA', 'message-circle', () => bukaWA(g.wa, 'Halo ' + g.nama + ',\nIni pengingat tagihan dari *DocUsaha Cabang ' + g.cabang + '*.\n\n' + buka.slice().reverse().map((p) => '• ' + fmtYmd(p.tanggal) + ': ' + (p.lama ? '' : p.barang + ', ') + 'sisa ' + rp(p.sisa)).join('\n') + '\n\n*Total sisa: ' + rp(g.sisa) + '*\n\nTerima kasih 🙏'), 'docu-btn is-small');
-    const n = el.createDiv({ cls: 'docu-pi-nums' }); [['Total kredit', g.list.reduce((a, p) => a + p.total, 0)], ['Sudah dibayar', g.list.reduce((a, p) => a + p.terbayar, 0)], ['Sisa', g.sisa]].forEach((x) => { const e = n.createDiv(); e.createDiv({ cls: 'docu-muted', text: x[0] }); e.createDiv({ cls: 'docu-strong', text: this.money(x[1]) }); });
+  rincianKredit(el, g) {
+    const own = this.isOwner(), T = this.wide ? '' : 'is-tinggi'; if (this.wide) { const h = el.createDiv({ cls: 'dz-kepala' }); h.createDiv({ cls: 'dz-21', text: g.nama }); this.lencana(h, g.lunas ? 'Lunas' : 'Belum lunas'); }
+    const n = el.createDiv({ cls: 'dz-tiga is-tetap' }); [['Total kredit', g.list.reduce((a, p) => a + p.total, 0)], ['Sudah dibayar', g.list.reduce((a, p) => a + p.terbayar, 0)], ['Sisa', g.sisa]].forEach((x) => { const e = n.createDiv(); e.createDiv({ cls: 'dz-kecil', text: x[0] }); e.createDiv({ cls: 'dz-19', text: this.nn(x[1]) }); });
+    el.createDiv({ cls: 'dz-h3 dz-jarak', text: 'Catatan kredit' });
     g.list.forEach((p) => {
-      const k = el.createDiv({ cls: 'docu-lh-kr' }), a = k.createDiv({ cls: 'docu-lh-head' });
-      const x = a.createDiv({ cls: 'docu-grow' }); x.createDiv({ cls: 'docu-strong', text: fmtYmd(p.tanggal) + (p.lama ? ' · kredit lama' : '') }); x.createDiv({ cls: 'docu-muted', text: (p.lama ? p.catatan || 'Sebelum Laporan Harian' : p.barang) });
-      const y = a.createDiv({ cls: 'docu-lh-kanan-teks' }); y.createDiv({ cls: 'docu-lh-uang', text: this.money(p.total) }); y.createSpan({ cls: 'docu-badge ' + (p.status === 'Lunas' ? 'is-green' : 'is-orange'), text: p.status === 'Lunas' ? 'Lunas' : p.sisa > 0 ? 'Sisa ' + (this.hide() ? '••••' : angka(p.sisa)) : p.status });
-      if (p.jadwal.length && p.sisa > 0) k.createDiv({ cls: 'docu-muted', text: 'Cicilan ke-' + p.terminKe + ' dari ' + p.terminDari + ': ' + rp(p.tagihanBerikut) + ', ' + fmtYmd(p.jatuhTempoBerikut) });
-      p.riwayat.forEach((z) => { const r = k.createDiv({ cls: 'docu-lh-bayar', text: 'Dibayar ' + fmtYmd(z.tanggal) + ': ' + rp(z.nominal) + (z.dp ? ' (DP)' : '') + ', ' + (z.sumber === 'Kas Laci' ? 'tunai' : z.sumber === 'Rekening/QRIS' ? 'transfer' : z.sumber) }); if (z.foto) { const f = r.createEl('a', { text: ' bukti' }); f.onclick = () => this.bukaFoto(z.foto); } });
-      const act = k.createDiv({ cls: 'docu-stok-act' });
-      if (p.sisa > 0) this.btn(act, 'Catat pembayaran', 'credit-card', () => this.formCicilan(p), 'docu-btn is-small is-primary');
-      else if (own && p.status !== 'Lunas') this.btn(act, 'Tandai lunas', 'badge-check', () => this.konfirmasiLunas(p), 'docu-btn is-small is-primary');
-      if (p.lama && !p.riwayat.some((z) => !z.lama)) this.btn(act, 'Hapus kredit lama', 'trash-2', () => new ConfirmModal(this.app, 'Hapus kredit lama ' + p.nama + '?', fmtYmd(p.tanggal) + ', ' + rp(p.total) + '. Stok dan kas tidak berubah.', 'Hapus', async () => { await this.p.api.call('hapusKreditLama', { id: p.id }); new Notice('Kredit lama dihapus'); this.loadScreenData('kredit'); this.refresh(false, true); }, true).open(), 'docu-btn is-small');
+      const r = el.createDiv({ cls: 'dz-kr' }); r.createDiv({ cls: 'dz-tebal', text: tglPendek(p.tanggal) }); const a = r.createDiv({ cls: 'docu-grow' }); a.createDiv({ text: p.lama ? p.catatan || 'Kredit lama' : String(p.barang).replace(/ ×/g, ' ') });
+      if (!p.riwayat.length) a.createDiv({ cls: 'dz-kecil', text: 'Belum ada pembayaran' }); p.riwayat.forEach((z) => { const y = a.createDiv({ cls: 'dz-kecil', text: 'Dibayar ' + tglPendek(z.tanggal) + ', ' + angka(z.nominal) + (z.dp ? ' (DP)' : '') + (z.lama ? ', sebelum Laporan Harian' : z.sumber === 'Kas Laci' ? ', tunai' : ', transfer') }); if (z.foto) { const f = y.createEl('a', { text: ' Lihat bukti' }); f.onclick = () => this.bukaFoto(z.foto); } });
+      if (p.jadwal.length && p.sisa > 0) a.createDiv({ cls: 'dz-kecil', text: 'Cicilan ke-' + p.terminKe + ' dari ' + p.terminDari + ', ' + angka(p.tagihanBerikut) + ', ' + tglPendek(p.jatuhTempoBerikut) });
+      if (p.lama && !p.riwayat.some((z) => !z.lama)) this.tmb(a, 'Hapus kredit lama', 'is-teks is-kecil', () => new ConfirmModal(this.app, 'Hapus kredit lama ' + p.nama + '?', tglAngka(p.tanggal) + ', ' + rp(p.total) + '. Stok dan kas tidak berubah.', 'Hapus', async () => { await this.p.api.call('hapusKreditLama', { id: p.id }); new Notice('Kredit lama dihapus'); this.loadKredit(); this.refresh(false, true); }, true).open());
+      const b = r.createDiv({ cls: 'dz-num' }); b.createDiv({ cls: 'dz-tebal', text: this.nn(p.total) }); const ok = p.status === 'Lunas'; b.createDiv({ cls: ok ? 'dz-lunas' : 'dz-belum', text: ok ? 'Lunas' : p.terbayar && p.sisa ? 'Sisa ' + this.nn(p.sisa) : p.sisa ? 'Belum lunas' : p.status }); if (!ok && !p.sisa && own) this.tmb(b, 'Tandai lunas', 'is-link', () => this.konfirmasiLunas(p));
     });
+    const buka = g.list.filter((p) => p.sisa > 0).reverse(); if (!buka.length) return;
+    const V = this.s.bayarK && this.s.bayarK.k === g.k && buka.some((p) => p.id === this.s.bayarK.id) ? this.s.bayarK : (this.s.bayarK = { k: g.k, id: buka[0].id, n: '', s: 'Kas Laci', t: this.lapHari() }), w = el.createDiv({ cls: 'dz-abu is-bayar' }); w.createDiv({ cls: 'dz-h3', text: 'Catat pembayaran' }); const b = w.createDiv({ cls: 'dz-bayar' }); let nom;
+    this.inPilih(this.label(b, 'Kredit tanggal', 'is-2'), buka.map((p) => [p.id, tglPendek(p.tanggal) + ', sisa ' + angka(p.sisa)]), V.id, (x) => { V.id = x; }, { cls: T }); this.inAngka(this.label(b, 'Jumlah'), V.n, (x) => { V.n = x; ket(); }, { cls: T }); this.inPilih(this.label(b, 'Cara bayar'), [['Kas Laci', 'Tunai'], ['Rekening/QRIS', 'Transfer']], V.s, (x) => { V.s = x; }, { cls: T });
+    this.inTeks(this.label(b, 'Tanggal bayar'), V.t, (x) => { V.t = x; ket(); }, { type: 'date', cls: T }).setAttr('max', this.lapHari());
+    const err = w.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } }), r = w.createDiv({ cls: 'dz-kelompok' });
+    this.tmb(r, 'Simpan pembayaran', 'is-utama', async (bt) => {
+      const p = buka.find((x) => x.id === V.id); if (!(V.n > 0)) { err.setText('Jumlah pembayaran belum diisi.'); return; } if (V.n > p.sisa) { err.setText('Lebih ' + angka(V.n - p.sisa) + ' dari sisa kredit ini.'); return; } bt.disabled = true; err.setText('');
+      try { const isi = { piutangId: p.id, nominal: V.n, sumber: V.s }, x = V.t === this.lapHari() ? await this.p.api.write('cicilan', isi, 'Bayar kredit ' + p.nama) : await this.p.api.write('laporanTx', { cabang: p.cabang, tanggal: V.t, jenis: 'bayarKredit', data: isi }, 'Bayar kredit ' + p.nama); this.s.bayarK = null; if (x && x.piutang) new Notice(x.piutang.status === 'Lunas' ? 'Kredit ' + p.nama + ' lunas' : 'Tersimpan, sisa ' + angka(x.piutang.sisa)); await this.loadKredit(); this.refresh(false, true); } catch (e) { err.setText(e.message); bt.disabled = false; }
+    });
+    this.tmb(r, 'Isi lunas', 'is-biasa', () => { V.n = buka.find((x) => x.id === V.id).sisa; const i = b.querySelector('input[inputmode]'); i.value = angka(V.n); }); this.tmb(r, 'Tagih WA', 'is-biasa', () => bukaWA(g.wa, 'Halo ' + g.nama + ',\nIni pengingat tagihan dari *DocUsaha Cabang ' + g.cabang + '*.\n\n' + buka.map((p) => '• ' + tglAngka(p.tanggal) + ': ' + (p.lama ? '' : p.barang + ', ') + 'sisa ' + rp(p.sisa)).join('\n') + '\n\n*Total sisa: ' + rp(g.sisa) + '*\n\nTerima kasih 🙏'));
+    const kt = w.createDiv({ cls: 'dz-redup' }), ket = () => kt.setText('Otomatis masuk ke laporan ' + (V.t === this.lapHari() ? 'hari ini' : tglPendek(V.t)) + '.'); ket();
   }
 
   konfirmasiLunas(p) {

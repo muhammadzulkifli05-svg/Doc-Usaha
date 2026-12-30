@@ -1,5 +1,12 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.4.1 — 30 Desember 2026
+Tampilan disamakan dengan rancangan "DocUsaha 1.4", di laptop dan HP. Server tetap **Code.gs v1.4.0**, tidak perlu diganti lagi.
+- Menu samping, beranda, Laporan Harian, Kredit, Data awal, Tambah kredit lama, Daftar barang, Ubah laporan lama, dan Laporan jadi mengikuti gambar rancangan.
+- Laptop: pembayaran kredit, barang masuk, dan uang keluar diketik langsung di barisnya dan tersimpan sendiri.
+- HP: setiap isian satu halaman penuh dengan tombol simpan di bawah, dan halaman Hitung laci sendiri.
+- Menu yang tidak ada di rancangan (Scan AI, Token, Pengguna, dan lainnya) dipindah ke "Menu lainnya".
+
 ## 1.4.0 — 30 Desember 2026
 Menu baru **Laporan Harian**: semua catatan satu hari di satu halaman, memakai data yang sama dengan Kasir, Kredit, dan Kas Kecil (tidak ada yang dicatat dua kali).
 - **Laporan Harian**: ketik penjualan, pembayaran kredit, barang masuk, uang keluar, kasbon, dan setor bank. Stok dan saldo kas dihitung sendiri. Uang di laci yang selisih hanya bisa disimpan dengan alasan; stok minus tidak bisa disimpan; harga yang tidak seperti biasanya diminta alasannya.
