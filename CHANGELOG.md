@@ -1,5 +1,16 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.4.0 — 30 Desember 2026
+Menu baru **Laporan Harian**: semua catatan satu hari di satu halaman, memakai data yang sama dengan Kasir, Kredit, dan Kas Kecil (tidak ada yang dicatat dua kali).
+- **Laporan Harian**: ketik penjualan, pembayaran kredit, barang masuk, uang keluar, kasbon, dan setor bank. Stok dan saldo kas dihitung sendiri. Uang di laci yang selisih hanya bisa disimpan dengan alasan; stok minus tidak bisa disimpan; harga yang tidak seperti biasanya diminta alasannya.
+- **Data awal**: tentukan tanggal mulai (boleh tanggal yang sudah lewat), uang di laci, dan stok awal.
+- **Ubah laporan lama**: Owner membuka dengan alasan, Admin mengajukan dulu. Hari berikutnya dihitung ulang dan ditandai "Cek ulang". Semua perubahan dicatat.
+- **Kredit**: daftar per nama, tab Belum lunas / Lunas, umur kredit dalam hari, tambah kredit lama. Tanpa jatuh tempo. Dibayar penuh langsung lunas, oleh Admin maupun Owner.
+- **Laporan jadi**: dilihat, dicetak, disalin, atau dikirim lewat WA.
+- **Nama barang Berau**: 75T, 75P, 35 STD, NEW, 30K, TGG, WW, 120, 2 CM, 3 CM, 5 CM, 8 CM, 25 CM. Berlaku setelah Data awal Berau disimpan; barang bawaan yang tidak dipakai disembunyikan, cabang lain tidak berubah.
+- Laporan untuk tanggal yang sudah lewat tidak mengirim WA dan tidak menulis ke tab buku stok lama.
+- Server **Code.gs v1.4.0 wajib dipasang**. Tab baru `DU_Laporan` dan kolom baru dibuat otomatis.
+
 ## 1.3.1 — 23 Desember 2026
 Mode **layar penuh** di Obsidian HP & tablet: bar navigasi bawah, toolbar, tombol mengambang & judul tab Obsidian disembunyikan selama DocUsaha dibuka sehingga tidak lagi menutupi tombol bawah DocUsaha. Aktif otomatis; matikan/nyalakan lewat ikon ⤡ di header, Menu, atau Pengaturan → Layar penuh.
 

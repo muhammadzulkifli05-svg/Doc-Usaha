@@ -1,0 +1,139 @@
+// Tes Laporan Harian v1.4 — memakai buku kas & catatan stok Cabang Berau 22-11 s/d 09-12-2026 — node test/v14.test.js
+const fs = require('fs'); const vm = require('vm');
+const sb = {}; vm.createContext(sb); vm.runInContext(fs.readFileSync(__dirname + '/../src/core.js', 'utf8') + ';this.createDocUEngine=createDocUEngine;', sb);
+let pass = 0, failN = 0;
+const cek = (c, l, x) => { if (c) { pass++; console.log('ok  ', l); } else { failN++; console.log('FAIL', l, x === undefined ? '' : JSON.stringify(x)); } };
+const db = {}, moves = [], wa = [];
+const store = { rows: (t) => (db[t] = db[t] || []), insert: (t, o) => { (db[t] = db[t] || []).push(o); return o; }, save: () => {} };
+let clock = new Date('2026-12-30T12:00:00Z');
+const E = sb.createDocUEngine(store, { now: () => clock, onStockMove: (c, b, q, j, t) => moves.push([b.nama, q, j, t]), sendWa: (a, b, c, p) => { wa.push(p); return true; }, getSecret: () => 'x', setSecret: () => {} });
+const R = (a, p, s) => E.handle(a, p || {}, s, {}), D = (r) => { if (!r.ok) throw new Error(r.message); return r.data; };
+const tok = Object.fromEntries(D(R('setupOwner', { username: 'owner', password: 'rahasia1' })).tokens.map((t) => [t.scope, t.token]));
+const so = D(R('login', { username: 'owner', password: 'rahasia1', token: tok.OWNER })).sid, O = (a, p) => R(a, Object.assign({ cabang: 'Berau' }, p), so);
+D(O('saveUser', { username: 'admin.berau', password: 'admin123', nama: 'Admin', role: 'admin', cabang: 'Berau' }));
+const sa = D(R('login', { username: 'admin.berau', password: 'admin123', token: tok.Berau })).sid, A = (a, p) => R(a, p, sa);
+D(O('saveNotif', { aktif: true, provider: 'fonnte', nomor: '08', batasBesar: 1000000, stokHabis: true, transaksiBesar: true }));
+const Y = (d) => '2026-' + d.slice(3) + '-' + d.slice(0, 2);
+
+/* ---- data awal & nama barang ---- */
+cek(!O('laporanTx', { tanggal: '2026-11-22', jenis: 'pengeluaran', data: { nominal: 1000 } }).ok, 'sebelum data awal, tanggal lebih dari 31 hari ditolak');
+const usul = D(O('getDataAwal')).barang;
+cek(usul.map((b) => b.nama).join() === '75T,75P,35 STD,NEW,30K,TGG,WW,120,2 CM,3 CM,5 CM,8 CM,25 CM', '13 nama barang sesuai Word Berau, huruf kapital', usul.map((b) => b.nama));
+const S = {}; usul.forEach((b) => { S[b.nama] = b.sku; });
+const awal = { '75T': 208, '75P': 0, '35 STD': 1, NEW: 392, '30K': 0, TGG: 0, WW: 125, 120: 18, '2 CM': 0, '3 CM': 0, '5 CM': 0, '8 CM': 1, '25 CM': 3 };
+cek(!A('simpanDataAwal', { tanggal: '2026-11-22', kas: 1 }).ok, 'data awal hanya bisa diisi Owner');
+D(O('simpanDataAwal', { tanggal: '2026-11-22', kas: 877000, stok: Object.fromEntries(Object.keys(awal).map((n) => [S[n], awal[n]])) }));
+const bs = D(O('bootstrap')).barang;
+cek(bs.length === 13, 'Stok Berau hanya menampilkan 13 barang', bs.length);
+cek(D(O('bootstrap', { cabang: 'Tarakan' })).barang.length === 25, 'barang cabang lain tidak berubah');
+D(O('saveKaryawan', { nama: 'Lukman', skema: 'Bulanan', gajiPokok: 0 }));
+const lukman = db.Karyawan[0].id;
+[['Tk. Mutiara Jaya', '31-10', 4510000], ['Tk. Mutiara Jaya', '09-11', 2896000], ['H. Akbar', '09-11', 5820000], ['Pak Renta', '13-11', 850000], ['Chandra Selor', '16-11', 4998000], ['Fortuna', '01-11', 2580000], ['H. Hamma', '30-09', 5560000]]
+  .forEach((k) => D(A('kreditLama', { nama: k[0], tanggal: Y(k[1]), total: k[2], terbayar: 0 })));
+cek(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas.awal === 877000, 'kredit lama tidak mengubah kas');
+cek(!A('kreditLama', { nama: 'pak renta', tanggal: Y('13-11'), total: 850000 }).ok, 'kredit lama yang sama tidak bisa dobel');
+
+/* ---- buku kas ---- J: jual [nama, metode, 'barang jumlah harga, ...'], K: bayar kredit, X: uang keluar, S: setor, B: kasbon, M: masuk ---- */
+const U = (m, i) => ['J', '', m, i], N = (n, i) => ['J', n, 'Kredit', i], K = (n, t, j, s) => ['K', n, t, j, s || 'T'], X = (k, n) => ['X', k, n];
+const BUKU = [
+  ['22-11', [U('Tunai', '75T 3 130'), X('Beli buras', 50)], 1217, 3],
+  ['23-11', [U('Transfer', 'NEW 1 90'), U('Transfer', 'WW 1 43'), X('Air gelas', 28), X('Roti', 48)], 1141, 2],
+  ['24-11', [U('Tunai', '75T 4 130, NEW 5 90'), K('Pak Renta', '13-11', 850), X('Galon', 14), X('Belanja', 15), N('Pak Renta', 'NEW 10 85'), N('Saipul', '75T 20 126')], 2932, 39],
+  ['25-11', [U('Tunai', '75T 1 130, NEW 4 90'), X('Belanja', 53), X('Beras', 171), K('Saipul', '24-11', 2520, 'R')], 3198, 5],
+  ['26-11', [U('Tunai', '75T 1 130'), X('Minimarket', 61)], 3267, 1],
+  ['27-11', [U('Transfer', '75T 1 130'), U('Tunai', '75T 1 130, WW 1 43'), X('Listrik', 504), X('Telur', 10)], 2926, 3],
+  ['28-11', [U('Tunai', '75T 3 130, 75T 10 126'), K('Pak Renta', '24-11', 850), X('Pertalit', 300), X('Belanja', 42), N('Pak Renta', 'NEW 20 85')], 5084, 33],
+  ['29-11', [U('Tunai', '75T 4 130'), K('Tk. Mutiara Jaya', '31-10', 4510, 'R'), K('Tk. Mutiara Jaya', '09-11', 2896, 'R'), X('Belanja', 57)], 5547, 4],
+  ['30-11', [U('Tunai', '75T 3 130, NEW 1 90'), K('Pak Renta', '28-11', 1700), X('Ayam', 64), N('Pak Renta', 'NEW 15 85')], 7663, 19],
+  ['01-12', [U('Tunai', 'NEW 1 90'), U('Transfer', '8 CM 1 1035'), X('Gaji Akmal', 3000)], 4753, 2],
+  ['02-12', [['M', { '75T': 260, '75P': 880, '35 STD': 300, '30K': 310, TGG: 310, '2 CM': 9, '3 CM': 3, '5 CM': 9 }], U('Tunai', '75P 19 115, WW 1 46'), X('Ayam kentaki', 70), X('Ongkir setor', 15), ['S', 6000]], 899, 20],
+  ['03-12', [U('Tunai', '75T 1 140, 75T 10 134, 75P 60 115, NEW 1 96, 35 STD 20 78, 30K 20 50, TGG 10 44, WW 10 43'), U('Transfer', '75P 2 122, NEW 2 96'), U('Transfer', '75T 5 134, 75P 5 115, 35 STD 5 78, 30K 10 50, TGG 10 44'),
+    X('Belanja', 64), X('Pertalit', 300), N('Tk. Mutiara Jaya', '75P 60 115, 35 STD 40 78, 30K 40 50, TGG 40 44')], 12441, 351],
+  ['04-12', [U('Tunai', '75T 5 140, 75P 1 122, 30K 1 55'), U('Transfer', '35 STD 1 85'), K('Fortuna', '01-11', 2580, 'R'), ['S', 12000], X('Pertalit', 60), X('Belanja', 25), ['B', 200], N('Fahri', '5 CM 3 1100, 3 CM 3 1100, 2 CM 3 1100'), N('Pak Renta', '75P 10 115')], 1033, 27],
+  ['05-12', [U('Tunai', '75P 1 122, TGG 1 48, 2 CM 2 1100'), X('Uang jalan', 75), K('H. Akbar', '09-11', 5820, 'R'), N('Pak Juanda', '75T 50 140, 75P 52 121, 35 STD 60 84, 30K 54 54, TGG 54 48')], 3328, 274],
+  ['06-12', [U('Tunai', '75T 20 134, 75P 5 115, 75P 4 122, 35 STD 40 78, 30K 40 50, TGG 40 44, 5 CM 6 1100'), X('Pertalit', 270), X('Rawon', 90), N('H. Akbar', '75T 20 134, 75P 20 115, NEW 24 90, 30K 20 50, TGG 20 44'), N('Pak Darman', '75P 28 115, 30K 5 53')], 20191, 292],
+  ['07-12', [U('Tunai', '75T 7 140, 75P 8 122, NEW 3 96, 35 STD 3 85, 30K 1 53'), U('Transfer', '75T 2 140, 75P 3 122, NEW 1 96'), U('Transfer', '75P 17 115'), ['I', 34], ['S', 20000], X('Ongkir setor', 35), K('Chandra Selor', '16-11', 3000, 'R'), X('Uang jalan', 180), X('Pertalit', 250),
+    N('Toko Fikri', '75T 44 141, 75P 66 122, 35 STD 48 85, 30K 50 55, TGG 50 49'), N('H. Usman', '75P 35 115')], 2278, 338],
+  ['08-12', [U('Tunai', '75T 2 140, 75P 1 122, 35 STD 1 85'), X('Belanja', 58), X('Pulsa', 78), K('Pak Darman', '06-12', 3485, 'R'), K('Pak Juanda', '05-12', 23840, 'R'), K('H. Usman', '07-12', 4025, 'R'), X('Cuci mobil', 75)], 2554, 4],
+  ['09-12', [U('Transfer', '75P 5 122'), U('Transfer', '35 STD 1 85'), U('Tunai', '35 STD 2 85'), K('H. Hamma', '30-09', 5560), X('Belanja', 45), X('Pertalit', 250), N('H. Hamma', '75T 10 134, 75P 10 115, 35 STD 30 78, 30K 30 50, TGG 30 44')], 7989, 118]
+];
+const items = (s) => s.split(', ').map((x) => { const m = x.match(/^(.+) (\d+) (\d+)$/); return { sku: S[m[1]], qty: +m[2], harga: +m[3] * 1000 }; });
+const ketik = (F, tgl, e) => {
+  const T = (jenis, data) => D(F('laporanTx', { cabang: 'Berau', tanggal: tgl, jenis, data }));
+  if (e[0] === 'J') return T('penjualan', { nama: e[1], metode: e[2], items: items(e[3]) });
+  if (e[0] === 'K') { const p = D(F('laporanHarian', { cabang: 'Berau', tanggal: tgl })).piutang.find((x) => x.nama === e[1] && x.tanggal === Y(e[2])); if (!p) throw new Error('kredit tidak ada: ' + e[1] + ' ' + e[2]); return T('bayarKredit', { piutangId: p.id, nominal: e[3] * 1000, sumber: e[4] === 'R' ? 'Rekening/QRIS' : 'Kas Laci' }); }
+  if (e[0] === 'X') return T('pengeluaran', { keterangan: e[1], nominal: e[2] * 1000, sumber: 'Kas Laci' });
+  if (e[0] === 'S') return T('setor', { nominal: e[1] * 1000, keterangan: 'BRI' });
+  if (e[0] === 'I') return T('uangMasuk', { nominal: e[1] * 1000, keterangan: 'Tutup rijek', sumber: 'Rekening/QRIS' });
+  if (e[0] === 'M') return Object.keys(e[1]).forEach((n) => T('masuk', { sku: S[n], qty: e[1][n] }));
+  if (e[0] === 'B') { const r = F === O ? T('kasbon', { karyawanId: lukman, nominal: e[1] * 1000 }) : T('kasbon', { karyawanId: lukman, nominal: e[1] * 1000 }); if (r.kasbon.status === 'Menunggu') D(O('approveKasbon', { id: r.kasbon.id })); return r; }
+};
+wa.length = 0; moves.length = 0;
+BUKU.forEach((h, n) => {
+  const tgl = Y(h[0]), F = n % 2 ? A : O;
+  h[1].forEach((e) => { try { ketik(F, tgl, e); } catch (x) { cek(false, h[0] + ' ' + JSON.stringify(e), x.message); } });
+  const l = D(F('laporanHarian', { cabang: 'Berau', tanggal: tgl }));
+  cek(l.kas.akhir === h[2] * 1000 && l.keluar === h[3], h[0] + ': saldo ' + h[2] + '.000 dan keluar ' + h[3] + ' cocok dengan buku kas', [l.kas, l.keluar]);
+  const r = F('simpanLaporan', { cabang: 'Berau', tanggal: tgl, fisik: h[2] * 1000 }); cek(r.ok, h[0] + ': laporan tersimpan', r.message);
+});
+const sisa = (d) => Object.fromEntries(D(O('laporanHarian', { tanggal: Y(d) })).stok.map((s) => [s.nama, s.sisa]));
+const sama = (a, b) => Object.keys(b).every((k) => a[k] === b[k]);
+cek(sama(sisa('25-11'), { '75T': 180, NEW: 372, WW: 124 }), 'stok 25-11: NEW 372 (Word lama salah tulis 374)', sisa('25-11'));
+cek(sama(sisa('09-12'), { '75T': 241, '75P': 468, '35 STD': 50, NEW: 304, '30K': 39, TGG: 55, WW: 112, 120: 18, '2 CM': 4, '3 CM': 0, '5 CM': 0, '8 CM': 0, '25 CM': 3 }), 'stok 09-12 sama dengan catatan Word', sisa('09-12'));
+cek(wa.length === 0, 'mengetik tanggal lama tidak mengirim WA', wa.slice(0, 2)); cek(moves.length === 0, 'mengetik tanggal lama tidak menulis ke tab buku stok', moves.slice(0, 2));
+cek(D(O('daftarLaporan')).hari.filter((x) => x.status === 'Tersimpan').length === 18, '18 laporan tersimpan');
+
+/* ---- kredit ---- */
+const pi = D(O('daftarPiutang', { semua: true })).piutang;
+cek(pi.filter((x) => x.nama === 'Pak Darman')[0].status === 'Lunas', 'dibayar penuh lewat Admin langsung Lunas');
+cek(pi.filter((x) => x.nama === 'Chandra Selor')[0].sisa === 1998000, 'Chandra Selor sisa 1.998.000 (sama dengan buku kas)');
+cek(D(O('bootstrap')).summary.piutangJatuhTempo === 0, 'tidak ada jatuh tempo');
+const mj = pi.find((x) => x.nama === 'Tk. Mutiara Jaya' && x.tanggal === '2026-12-03'); cek(/75P ×60/.test(mj.barang) && mj.umurHari === 27, 'daftar kredit menampilkan barang dan umur', mj);
+
+/* ---- laporan terkunci, ubah, dampak ---- */
+const t25 = D(O('laporanHarian', { tanggal: '2026-11-25' })), j25 = t25.transaksi.find((t) => t.jenis === 'PENJUALAN');
+cek(O('laporanTx', { tanggal: '2026-11-25', aksi: 'hapus', id: j25.id }).code === 'TERKUNCI', 'laporan tersimpan terkunci');
+cek(!A('bukaLaporan', { tanggal: '2026-11-25', alasan: 'x' }).ok, 'Admin tidak bisa membuka laporan lama');
+D(A('ajukanUbahLaporan', { tanggal: '2026-11-25', alasan: 'NEW salah' })); cek(D(O('bootstrap')).laporan.mintaUbah[0] === '2026-11-25', 'permintaan Admin terlihat Owner');
+cek(!O('bukaLaporan', { tanggal: '2026-11-25' }).ok, 'membuka laporan lama wajib alasan');
+D(O('bukaLaporan', { tanggal: '2026-11-25', alasan: 'NEW salah' }));
+const nx = db.Transaksi.length, bad = A('laporanTx', { tanggal: '2026-11-25', id: j25.id, jenis: 'penjualan', data: { metode: 'Tunai', items: items('NEW 9999 90') } });
+cek(!bad.ok && db.Transaksi.length === nx && !j25.dihapus && D(O('laporanHarian', { tanggal: '2026-11-25' })).transaksi.some((t) => t.id === j25.id), 'ubah yang gagal tidak merusak catatan lama', bad.message);
+const ub = D(A('laporanTx', { tanggal: '2026-11-25', id: j25.id, jenis: 'penjualan', data: { metode: 'Tunai', items: items('75T 1 130, NEW 5 90') } }));
+cek(ub.dampak.kas === 90000 && ub.dampak.stok.length === 1 && ub.dampak.stok[0].delta === -1, 'dampak perubahan: NEW turun 1, kas naik 90.000', ub.dampak);
+cek(sisa('09-12').NEW === 303 && D(O('laporanHarian', { tanggal: '2026-12-09' })).status === 'Cek ulang', 'hari berikutnya dihitung ulang dan ditandai');
+D(A('laporanTx', { tanggal: '2026-11-25', id: ub.transaksi.id, jenis: 'penjualan', data: { metode: 'Tunai', items: items('75T 1 130, NEW 4 90') } }));
+D(A('simpanLaporan', { tanggal: '2026-11-25', fisik: 3198000 }));
+const d9 = D(O('laporanHarian', { tanggal: '2026-12-09' })); cek(d9.status === 'Tersimpan' && d9.kas.akhir === 7989000, 'setelah dikembalikan, semua hari cocok lagi', [d9.status, d9.kas.akhir]);
+cek(D(O('laporanHarian', { tanggal: '2026-11-25' })).laporan.riwayat.length === 6, 'catatan perubahan lengkap', D(O('laporanHarian', { tanggal: '2026-11-25' })).laporan.riwayat);
+
+/* ---- selisih laci, validasi, tanggal 10-12 ---- */
+const t10 = '2026-12-10';
+D(A('laporanTx', { tanggal: t10, jenis: 'penjualan', data: { metode: 'Tunai', items: items('75P 2 122') } }));
+cek(A('simpanLaporan', { tanggal: t10, fisik: 8200000 }).code === 'SELISIH', 'selisih tanpa alasan ditolak');
+D(A('simpanLaporan', { tanggal: t10, fisik: 8200000, alasan: 'uang kembalian' }));
+cek(D(O('laporanHarian', { tanggal: '2026-12-11' })).kas.awal === 8200000, 'hari berikutnya mulai dari uang yang benar-benar ada di laci');
+cek(D(O('laporanHarian', { tanggal: t10 })).status === 'Tersimpan', 'laporan dengan selisih tetap berstatus tersimpan');
+const t11 = '2026-12-11', T11 = (jenis, data) => A('laporanTx', { tanggal: t11, jenis, data });
+cek(!T11('penjualan', { metode: 'Kredit', items: items('75P 1 115') }).ok, 'kredit tanpa nama ditolak');
+cek(!T11('penjualan', { metode: 'Tunai', items: items('30K 999 50') }).ok, 'stok kurang ditolak');
+cek(!T11('bayarKredit', { piutangId: mj.id, nominal: 99000000, sumber: 'Kas Laci' }).ok, 'bayar melebihi sisa ditolak');
+cek(T11('penjualan', { metode: 'Tunai', items: items('75P 1 12') }).code === 'HARGA', 'harga salah ketik (12.000) ditolak tanpa alasan');
+const kr = D(T11('penjualan', { nama: 'Uji', metode: 'Kredit', items: items('75P 1 115') }));
+const by = D(T11('bayarKredit', { piutangId: kr.piutang.id, nominal: 50000, sumber: 'Kas Laci' })); cek(by.piutang.status === 'Dicicil', 'bayar sebagian = Dicicil');
+cek(!A('laporanTx', { tanggal: t11, aksi: 'hapus', id: kr.transaksi.id }).ok, 'kredit yang sudah dicicil tidak bisa dihapus langsung');
+const b2 = D(A('laporanTx', { tanggal: t11, id: by.transaksi.id, jenis: 'bayarKredit', data: { piutangId: kr.piutang.id, nominal: 115000, sumber: 'Rekening/QRIS' } })); cek(b2.piutang.status === 'Lunas', 'ubah pembayaran menjadi penuh = Lunas');
+D(A('laporanTx', { tanggal: t11, aksi: 'hapus', id: b2.transaksi.id })); D(A('laporanTx', { tanggal: t11, aksi: 'hapus', id: kr.transaksi.id }));
+const k11 = D(O('laporanHarian', { tanggal: t11 })); cek(k11.kas.akhir === 8200000 && k11.keluar === 0 && k11.transaksi.length === 0, 'tambah lalu hapus mengembalikan keadaan', k11.kas);
+cek(!A('laporanTx', { tanggal: '2026-11-21', jenis: 'pengeluaran', data: { nominal: 1 } }).ok, 'sebelum tanggal mulai ditolak'); cek(!A('laporanHarian', { tanggal: '2027-01-01' }).ok, 'tanggal yang belum terjadi ditolak');
+
+/* ---- kasir hari ini tersambung ---- */
+D(A('penjualan', { metode: 'Tunai', items: [{ sku: S['75T'], qty: 2, harga: 140000 }] }));
+const hi = D(A('laporanHarian', {})); cek(hi.tanggal === '2026-12-30' && hi.keluar === 2 && hi.kas.penjualan === 280000, 'penjualan dari Kasir otomatis muncul di laporan');
+cek(moves.length === 1 && moves[0][3] === '2026-12-30', 'penjualan hari ini tetap masuk tab buku stok', moves);
+const bt = D(O('bootstrap')).barang.find((b) => b.nama === '75T').stok; cek(bt === hi.stok.find((s) => s.nama === '75T').sisa, 'stok di menu Stok = sisa di laporan');
+cek(D(O('kasKecil')).perCabang[0].saldo === hi.kas.akhir, 'Kas Kecil = saldo laporan');
+/* data awal diubah: semuanya ikut */
+D(O('simpanDataAwal', { tanggal: '2026-11-22', kas: 977000, stok: { [S.WW]: 126 } }));
+cek(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas.akhir === 1317000 && sisa('09-12').WW === 113, 'mengubah data awal menghitung ulang semua hari');
+console.log('\n' + pass + ' lolos, ' + failN + ' gagal'); process.exit(failN ? 1 : 0);

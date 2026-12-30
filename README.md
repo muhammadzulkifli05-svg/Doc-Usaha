@@ -16,6 +16,18 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 |---|---|---|
 | ![](docs/screenshots/31_hp_beranda_admin_kas_kecil.png) | ![](docs/screenshots/32_hp_kasir_foto_bukti_transfer.png) | ![](docs/screenshots/36_hp_scan_ai_periksa.png) |
 
+## Baru di v1.4 — Laporan Harian
+
+Menu baru **Laporan Harian**: semua catatan satu hari di satu halaman, memakai data yang sama dengan Kasir, Kredit, dan Kas Kecil (tidak ada yang dicatat dua kali).
+- **Laporan Harian**: ketik penjualan, pembayaran kredit, barang masuk, uang keluar, kasbon, dan setor bank. Stok dan saldo kas dihitung sendiri. Uang di laci yang selisih hanya bisa disimpan dengan alasan; stok minus tidak bisa disimpan; harga yang tidak seperti biasanya diminta alasannya.
+- **Data awal**: tentukan tanggal mulai (boleh tanggal yang sudah lewat), uang di laci, dan stok awal.
+- **Ubah laporan lama**: Owner membuka dengan alasan, Admin mengajukan dulu. Hari berikutnya dihitung ulang dan ditandai "Cek ulang". Semua perubahan dicatat.
+- **Kredit**: daftar per nama, tab Belum lunas / Lunas, umur kredit dalam hari, tambah kredit lama. Tanpa jatuh tempo. Dibayar penuh langsung lunas, oleh Admin maupun Owner.
+- **Laporan jadi**: dilihat, dicetak, disalin, atau dikirim lewat WA.
+- **Nama barang Berau**: 75T, 75P, 35 STD, NEW, 30K, TGG, WW, 120, 2 CM, 3 CM, 5 CM, 8 CM, 25 CM. Berlaku setelah Data awal Berau disimpan; barang bawaan yang tidak dipakai disembunyikan, cabang lain tidak berubah.
+- Laporan untuk tanggal yang sudah lewat tidak mengirim WA dan tidak menulis ke tab buku stok lama.
+- Server **Code.gs v1.4.0 wajib dipasang**. Tab baru `DU_Laporan` dan kolom baru dibuat otomatis.
+
 ## Baru di v1.3 — tampilan sederhana untuk HP & tablet
 
 | HP — Beranda | HP — Jual (kasir cepat) | HP — Stok |
@@ -87,7 +99,7 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 | # | Fitur | Keterangan |
 |---|---|---|
 | 1 | **Foto bukti pembayaran** | Di kasir untuk Tunai, Transfer, QRIS, dan Kredit, juga di cicilan, DP, pesanan, isi/setor kas, barang rusak. Foto masuk ke Google Drive (folder *DocUsaha - Foto Nota*) + salinan di vault. Opsi wajib foto untuk Transfer/QRIS. |
-| 2 | **Kredit dengan DP & cicilan** | DP/uang muka, lalu pilih *sekali bayar saat jatuh tempo* atau *dicicil 2x–12x* (harian/mingguan/2 minggu/bulanan). Jadwal dibuat otomatis, kartu piutang menampilkan termin yang sudah/belum dibayar, tombol cepat "bayar setengah". |
+| 2 | **Kredit dengan DP & cicilan** | DP/uang muka, lalu pilih *sekali bayar* atau *dicicil 2x–12x* (harian/mingguan/2 minggu/bulanan). Jadwal dibuat otomatis, kartu piutang menampilkan termin yang sudah/belum dibayar, tombol cepat "bayar setengah". |
 | 3 | **Cetak nota ke printer** | Tombol **Cetak** di nota (thermal 58 mm / 80 mm / A5), dan cetak tanda pesanan. Di HP: tombol **Bagikan** ke aplikasi printer Bluetooth. Nama toko, alamat, footer diatur di Pengaturan. |
 | 4 | **Batas stok per barang (Owner)** | Batas menipis (≤) dan batas aman (≥) per barang, per cabang atau semua cabang sekaligus, plus isi cepat per kategori. Status: Habis · Menipis · Cukup · Aman. |
 | 5 | **Pengeluaran Harian di menu kiri** | Tepat di atas Gaji & Kasbon: rekap hari ini & bulan ini, per kategori, daftar dengan foto nota. |
@@ -131,7 +143,7 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 | **Pengeluaran Harian** | 6 kategori siap pakai, sumber dana (Kas Laci / Rekening-QRIS), penerima, **foto nota dari kamera HP** (diunggah ke Google Drive + salinan di vault). |
 | **Gaji & Kasbon** | Data karyawan per cabang, skema Harian/Mingguan/Bulanan, batas maksimal kasbon, kasbon dari Admin butuh persetujuan Owner, proses gaji memotong kasbon otomatis, **slip gaji digital ke WA**. |
 | **Uang Masuk / Uang Keluar** | Pemasukan di luar penjualan & pengeluaran non-rutin (kulakan, tarik tunai, aset) — dipisah dari beban operasional. |
-| **Kredit (Piutang)** | Jatuh tempo, riwayat cicilan, tombol tagih WA. Admin input cicilan; pelunasan dikonfirmasi Owner. |
+| **Kredit (Piutang)** | Daftar per nama, lunas dan belum lunas, umur kredit, kredit lama, tombol tagih WA. Dibayar penuh langsung lunas. |
 | **Aktivitas Terakhir** | Linimasa bersama Owner & Admin, lengkap dengan penginput, cabang, jam & tanggal. Nominal gaji/HPP disembunyikan dari Admin. |
 | **Riwayat** | Filter jenis/tanggal/kata kunci. Owner: edit & hapus (efek stok/kas dibalik otomatis, tercatat audit). Admin: ajukan hapus ke Owner. |
 | **Laporan** | Harian/Mingguan/Bulanan, per cabang & konsolidasi, grafik uang masuk vs pengeluaran, pengeluaran per kategori, 10 barang terlaris, laba bersih (Owner). Ekspor ke **catatan Obsidian (.md)**, **PDF** (Export to PDF Obsidian), dan **Excel (.csv)**. |
@@ -214,18 +226,18 @@ Di HP tampilan otomatis berubah ke tata letak ponsel: header hijau dengan jam, k
 **Cara A — lewat terminal (rilis dibuat otomatis):**
 
 ```bash
-cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.3.1)
+cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.4.0)
 git remote add origin https://github.com/NAMA-AKUN/docusaha-obsidian.git
 git push -u origin main
-git push origin 1.3.1         # memicu GitHub Actions → GitHub Release otomatis
+git push origin 1.4.0         # memicu GitHub Actions → GitHub Release otomatis
 ```
 
 **Cara B — lewat situs GitHub (tanpa terminal):**
 1. github.com → **New repository** → nama `docusaha-obsidian` → *Create repository*.
 2. **uploading an existing file** → seret semua isi folder repo ini (kecuali folder `.git`) → *Commit changes*.
-3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.3.1` → *Create new tag*.
-4. Judul `DocUsaha 1.3.1`, tempel isi `RELEASE-NOTES-1.3.1.md`.
-5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.3.1.zip` → **Publish release**.
+3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.4.0` → *Create new tag*.
+4. Judul `DocUsaha 1.4.0`, tempel isi `RELEASE-NOTES-1.4.0.md`.
+5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.4.0.zip` → **Publish release**.
 
 Aturan Obsidian/BRAT: tag rilis **harus sama persis** dengan `version` di `manifest.json` (tanpa awalan `v`), dan `main.js`, `manifest.json`, `styles.css` harus dilampirkan sebagai file terpisah di rilis.
 

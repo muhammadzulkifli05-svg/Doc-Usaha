@@ -1,11 +1,11 @@
 {
   "name": "docusaha-obsidian",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Plugin Obsidian DocUsaha (Doc-U) dengan server Google Sheet",
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs && node test/core.test.js && node test/v12.test.js && node test/gas-sim.js"
+    "test": "node build.mjs && node test/core.test.js && node test/v12.test.js && node test/v14.test.js && node test/gas-sim.js"
   },
   "license": "MIT"
 }

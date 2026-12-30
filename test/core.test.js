@@ -31,7 +31,7 @@ ok(AD('cicilan',{piutangId:pj.piutang.id,nominal:pj.piutang.sisa}),'cicil lunas 
 let boot=ok(AD('bootstrap',{}),'boot admin');
 console.log('summary admin',JSON.stringify(boot.summary));
 console.log('piutang',boot.piutang.map(p=>p.status));
-ok(H('konfirmasiLunas',{piutangId:pj.piutang.id}),'konfirmasi');
+bad(H("konfirmasiLunas",{piutangId:pj.piutang.id}),"sudah langsung lunas");
 let g=ok(H('prosesGaji',{karyawanId:k.karyawan.id,periode:'2026-12'}),'gaji');console.log(g.teks.split('\n').slice(-4).join(' | '));
 let lap=ok(H('laporan',{periode:'bulanan'}),'laporan');console.log('lap',lap.data.omzet,lap.data.labaBersih,lap.perCabang[0]);
 let lapA=ok(AD('laporan',{periode:'harian'}),'lap admin');console.log('admin has laba?','labaBersih' in lapA.data);
