@@ -7,7 +7,7 @@
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.4.0';
+var DOCU_VERSION = '1.4.2';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -41,6 +41,8 @@ var DOCU_PRODUK = [
 
 /* v1.4: nama barang Cabang Berau sesuai laporan Word Berau (huruf kapital): [sku, nama, kategori, grosir, eceran].
    Harga diambil dari buku kas Desember 2026 dan hanya dipakai bila harga di Stok masih 0. */
+/* cabang yang memakai daftar 13 barang ini; harga bawaan hanya untuk Berau */
+var DOCU_CABANG_BARANG = ['Berau', 'Tarakan'];
 var DOCU_BARANG_BERAU = [
   ['75TS1', '75T', 'Gabus', 134000, 140000], ['75PS1', '75P', 'Gabus', 115000, 122000], ['35STD', '35 STD', 'Gabus', 78000, 85000],
   ['NEW', 'NEW', 'Gabus', 90000, 96000], ['30K', '30K', 'Gabus', 50000, 55000], ['TANGGUNG', 'TGG', 'Gabus', 44000, 48000],
@@ -765,6 +767,7 @@ function createDocUEngine(store, env) {
       transaksiHariIni: filter('Transaksi', function (t) { return inCab(t.cabang, cab) && str(t.tanggal) === ymd(); }).reverse().map(function (t) { return pubTx(t, ctx); })
     };
     out.pesanan = filter('Pesanan', function (x) { return inCab(x.cabang, cab) && ['Selesai', 'Batal'].indexOf(str(x.status)) < 0; }).map(pubPesanan);
+    out.barangLaporan = cfg('barangLaporan', {});
     var hr = cab === 'SEMUA' ? [] : daftarHari(cab);
     out.laporan = cab === 'SEMUA' ? null : { awal: dataAwal(cab), hari: hr.slice(-7), belum: hr.slice(0, -1).filter(function (x) { return x.status !== 'Tersimpan'; }).length,
       mintaUbah: filter('Laporan', function (x) { return str(x.cabang) === cab && /^Minta/.test(str(x.status)); }).map(function (x) { return str(x.tanggal); }) };
@@ -785,7 +788,7 @@ function createDocUEngine(store, env) {
     var hasil = [];
     targets.forEach(function (c) {
       var b = findBarang(c, sku);
-      var fields = { nama: c === 'Berau' && cfg('barangLaporan', {}).Berau ? str(p.nama).toUpperCase() : str(p.nama), kategori: str(p.kategori) || 'Gabus', ukuran: str(p.ukuran), satuan: str(p.satuan) || 'pcs',
+      var fields = { nama: cfg('barangLaporan', {})[c] ? str(p.nama).toUpperCase() : str(p.nama), kategori: str(p.kategori) || 'Gabus', ukuran: str(p.ukuran), satuan: str(p.satuan) || 'pcs',
         minStok: num(p.minStok), batasAman: num(p.batasAman), hargaGrosir: num(p.hargaGrosir), hargaEceran: num(p.hargaEceran), hpp: num(p.hpp), kolomBuku: str(p.kolomBuku) || str(p.nama) };
       if (b) {
         if (num(b.hpp) !== fields.hpp) audit(ctx.username, 'UBAH_HPP', { sku: sku, cabang: c, dari: num(b.hpp), ke: fields.hpp });
@@ -1859,7 +1862,7 @@ function createDocUEngine(store, env) {
   /* ---------- Data awal ---------- */
   function usulBarang(c) {
     var sudah = cfg('barangLaporan', {})[c], list = urutBarang(filter('Barang', function (b) { return str(b.cabang) === c && aktifBrg(b); }));
-    if (c !== 'Berau' || sudah) return list.map(function (b) { return { sku: str(b.sku), nama: str(b.nama), stok: num(b.stok) }; });
+    if (DOCU_CABANG_BARANG.indexOf(c) < 0 || sudah) return list.map(function (b) { return { sku: str(b.sku), nama: str(b.nama), stok: num(b.stok) }; });
     var pakai = barangTerpakai(c), ada = {};
     var out = DOCU_BARANG_BERAU.map(function (x) { ada[x[0]] = 1; var b = findBarang(c, x[0]); return { sku: x[0], nama: x[1], stok: b ? num(b.stok) : 0 }; });
     return out.concat(list.filter(function (b) { return !ada[str(b.sku)] && (num(b.stok) !== 0 || pakai[str(b.sku)]); }).map(function (b) { return { sku: str(b.sku), nama: str(b.nama), stok: num(b.stok) }; }));
@@ -1872,18 +1875,22 @@ function createDocUEngine(store, env) {
   }
   /* nama barang Berau mengikuti laporan Word Berau (huruf kapital). Barang bawaan yang tidak dipakai disembunyikan, bukan dihapus. */
   function pasangBarangBerau(ctx, c) {
-    var s = cfg('barangLaporan', {}); if (c !== 'Berau' || s[c]) return;
+    var s = cfg('barangLaporan', {}); if (DOCU_CABANG_BARANG.indexOf(c) < 0 || s[c]) return;
     var pakai = barangTerpakai(c), ada = {};
     DOCU_BARANG_BERAU.forEach(function (x) {
       ada[x[0]] = 1; var b = findBarang(c, x[0]), cm = x[2] === 'Lembaran';
       if (!b) b = store.insert('Barang', { sku: x[0], cabang: c, stok: 0, terjual: 0, hpp: 0, minStok: cm ? 0 : 20, batasAman: cm ? 0 : 80, kolomBuku: x[1], hargaGrosir: 0, hargaEceran: 0, nonaktif: '' });
       b.nama = x[1]; b.kategori = x[2]; b.ukuran = ''; b.satuan = b.satuan || (cm ? 'lembar' : 'pcs'); b.nonaktif = ''; if (cm) { b.minStok = 0; b.batasAman = 0; }
-      if (!num(b.hargaGrosir)) b.hargaGrosir = x[3]; if (!num(b.hargaEceran)) b.hargaEceran = x[4];
+      if (c === 'Berau') { if (!num(b.hargaGrosir)) b.hargaGrosir = x[3]; if (!num(b.hargaEceran)) b.hargaEceran = x[4]; }
       b.diperbarui = iso(); store.save('Barang', b);
     });
     filter('Barang', function (b) { return str(b.cabang) === c && !ada[str(b.sku)] && num(b.stok) === 0 && !pakai[str(b.sku)]; }).forEach(function (b) { b.nonaktif = 'Ya'; store.save('Barang', b); });
-    s[c] = true; setCfg('barangLaporan', s); audit(ctx.username, 'NAMA_BARANG_BERAU', 'Nama barang Berau disesuaikan dengan laporan Word Berau');
+    s[c] = true; setCfg('barangLaporan', s); audit(ctx.username, 'NAMA_BARANG_' + c.toUpperCase(), 'Pilihan barang ' + c + ' memakai daftar 13 barang laporan');
   }
+  A.pakaiBarangLaporan = { owner: true, write: true, fn: function (ctx, p) {
+    var c = writeCab(ctx, p.cabang); if (DOCU_CABANG_BARANG.indexOf(c) < 0) fail('VALID', 'Daftar barang ini hanya untuk ' + DOCU_CABANG_BARANG.join(' dan ') + '.');
+    pasangBarangBerau(ctx, c); return { cabang: c };
+  } };
   A.getDataAwal = { fn: function (ctx, p) { var c = writeCab(ctx, p.cabang); return { cabang: c, awal: dataAwal(c), barang: usulBarang(c), kas: saldo(c).laci }; } };
   A.simpanDataAwal = { owner: true, write: true, fn: function (ctx, p) {
     var c = writeCab(ctx, p.cabang), tgl = str(p.tanggal), kas = round(p.kas), stok = p.stok || {}, all = cfg('laporanAwal', {}), lama = all[c] || null;

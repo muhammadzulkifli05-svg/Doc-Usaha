@@ -16,6 +16,12 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 |---|---|---|
 | ![](docs/screenshots/31_hp_beranda_admin_kas_kecil.png) | ![](docs/screenshots/32_hp_kasir_foto_bukti_transfer.png) | ![](docs/screenshots/36_hp_scan_ai_periksa.png) |
 
+## Baru di v1.4.2
+- Cabang **Tarakan** memakai pilihan barang yang sama dengan Berau: 75T, 75P, 35 STD, NEW, 30K, TGG, WW, 120, 2 CM, 3 CM, 5 CM, 8 CM, 25 CM. Harga Tarakan tidak diambil dari Berau.
+- Owner bisa langsung memakainya lewat Laporan Harian > Daftar barang > Pakai daftar ini, tanpa menunggu Data awal.
+- Samarinda dan Palu tidak berubah.
+- Server **Code.gs v1.4.2 wajib dipasang**.
+
 ## Baru di v1.4.1
 Tampilan disamakan dengan rancangan "DocUsaha 1.4", di laptop dan HP. Server tetap **Code.gs v1.4.0**, tidak perlu diganti lagi.
 - Menu samping, beranda, Laporan Harian, Kredit, Data awal, Tambah kredit lama, Daftar barang, Ubah laporan lama, dan Laporan jadi mengikuti gambar rancangan.
@@ -233,18 +239,18 @@ Di HP tampilan otomatis berubah ke tata letak ponsel: header hijau dengan jam, k
 **Cara A — lewat terminal (rilis dibuat otomatis):**
 
 ```bash
-cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.4.1)
+cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.4.2)
 git remote add origin https://github.com/NAMA-AKUN/docusaha-obsidian.git
 git push -u origin main
-git push origin 1.4.1         # memicu GitHub Actions → GitHub Release otomatis
+git push origin 1.4.2         # memicu GitHub Actions → GitHub Release otomatis
 ```
 
 **Cara B — lewat situs GitHub (tanpa terminal):**
 1. github.com → **New repository** → nama `docusaha-obsidian` → *Create repository*.
 2. **uploading an existing file** → seret semua isi folder repo ini (kecuali folder `.git`) → *Commit changes*.
-3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.4.1` → *Create new tag*.
-4. Judul `DocUsaha 1.4.1`, tempel isi `RELEASE-NOTES-1.4.1.md`.
-5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.4.1.zip` → **Publish release**.
+3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.4.2` → *Create new tag*.
+4. Judul `DocUsaha 1.4.2`, tempel isi `RELEASE-NOTES-1.4.2.md`.
+5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.4.2.zip` → **Publish release**.
 
 Aturan Obsidian/BRAT: tag rilis **harus sama persis** dengan `version` di `manifest.json` (tanpa awalan `v`), dan `main.js`, `manifest.json`, `styles.css` harus dilampirkan sebagai file terpisah di rilis.
 

@@ -26,6 +26,14 @@ D(O('simpanDataAwal', { tanggal: '2026-11-22', kas: 877000, stok: Object.fromEnt
 const bs = D(O('bootstrap')).barang;
 cek(bs.length === 13, 'Stok Berau hanya menampilkan 13 barang', bs.length);
 cek(D(O('bootstrap', { cabang: 'Tarakan' })).barang.length === 25, 'barang cabang lain tidak berubah');
+/* daftar yang sama untuk Tarakan (v1.4.2) */
+db.Barang.find((b) => b.cabang === 'Tarakan' && b.sku === 'AG150').stok = 7; db.Barang.find((b) => b.cabang === 'Tarakan' && b.sku === '75TS1').hargaEceran = 151000; const hb = JSON.stringify(db.Barang.filter((b) => b.cabang === 'Berau'));
+cek(!A('pakaiBarangLaporan', { cabang: 'Tarakan' }).ok && !O('pakaiBarangLaporan', { cabang: 'Samarinda' }).ok, 'daftar barang: hanya Owner, hanya Berau & Tarakan');
+D(O('pakaiBarangLaporan', { cabang: 'Tarakan' })); D(O('pakaiBarangLaporan', { cabang: 'Tarakan' }));
+const bt0 = D(O('bootstrap', { cabang: 'Tarakan' })).barang;
+cek(bt0.map((b) => b.nama).join() === '75T,75P,35 STD,NEW,30K,TGG,WW,120,2 CM,3 CM,5 CM,8 CM,25 CM,' + db.Barang.find((b) => b.cabang === 'Tarakan' && b.sku === 'AG150').nama, 'Tarakan memakai 13 barang; barang lama yang masih ada stoknya tetap tampil', bt0.map((b) => b.nama));
+cek(bt0[0].hargaEceran === 151000 && bt0[2].hargaEceran === 0, 'harga Tarakan tidak diisi dari Berau');
+cek(JSON.stringify(db.Barang.filter((b) => b.cabang === 'Berau')) === hb && D(O('bootstrap', { cabang: 'Samarinda' })).barang.length === 25 && D(O('bootstrap', { cabang: 'Palu' })).barang.length === 25, 'Berau, Samarinda, Palu tidak berubah');
 D(O('saveKaryawan', { nama: 'Lukman', skema: 'Bulanan', gajiPokok: 0 }));
 const lukman = db.Karyawan[0].id;
 [['Tk. Mutiara Jaya', '31-10', 4510000], ['Tk. Mutiara Jaya', '09-11', 2896000], ['H. Akbar', '09-11', 5820000], ['Pak Renta', '13-11', 850000], ['Chandra Selor', '16-11', 4998000], ['Fortuna', '01-11', 2580000], ['H. Hamma', '30-09', 5560000]]

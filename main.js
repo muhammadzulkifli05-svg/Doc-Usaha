@@ -1,4 +1,4 @@
-/* DocUsaha (Doc-U) v1.4.1 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) v1.4.2 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
  * DocUsaha (Doc-U) — Plugin Obsidian
  * Laptop (Windows/Mac/Linux) & HP (Android/iOS) · Server: Google Sheet + Apps Script
@@ -16,7 +16,7 @@ const { Plugin, ItemView, Modal, Notice, PluginSettingTab, Setting, requestUrl, 
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.4.0';
+var DOCU_VERSION = '1.4.2';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -50,6 +50,8 @@ var DOCU_PRODUK = [
 
 /* v1.4: nama barang Cabang Berau sesuai laporan Word Berau (huruf kapital): [sku, nama, kategori, grosir, eceran].
    Harga diambil dari buku kas Desember 2026 dan hanya dipakai bila harga di Stok masih 0. */
+/* cabang yang memakai daftar 13 barang ini; harga bawaan hanya untuk Berau */
+var DOCU_CABANG_BARANG = ['Berau', 'Tarakan'];
 var DOCU_BARANG_BERAU = [
   ['75TS1', '75T', 'Gabus', 134000, 140000], ['75PS1', '75P', 'Gabus', 115000, 122000], ['35STD', '35 STD', 'Gabus', 78000, 85000],
   ['NEW', 'NEW', 'Gabus', 90000, 96000], ['30K', '30K', 'Gabus', 50000, 55000], ['TANGGUNG', 'TGG', 'Gabus', 44000, 48000],
@@ -774,6 +776,7 @@ function createDocUEngine(store, env) {
       transaksiHariIni: filter('Transaksi', function (t) { return inCab(t.cabang, cab) && str(t.tanggal) === ymd(); }).reverse().map(function (t) { return pubTx(t, ctx); })
     };
     out.pesanan = filter('Pesanan', function (x) { return inCab(x.cabang, cab) && ['Selesai', 'Batal'].indexOf(str(x.status)) < 0; }).map(pubPesanan);
+    out.barangLaporan = cfg('barangLaporan', {});
     var hr = cab === 'SEMUA' ? [] : daftarHari(cab);
     out.laporan = cab === 'SEMUA' ? null : { awal: dataAwal(cab), hari: hr.slice(-7), belum: hr.slice(0, -1).filter(function (x) { return x.status !== 'Tersimpan'; }).length,
       mintaUbah: filter('Laporan', function (x) { return str(x.cabang) === cab && /^Minta/.test(str(x.status)); }).map(function (x) { return str(x.tanggal); }) };
@@ -794,7 +797,7 @@ function createDocUEngine(store, env) {
     var hasil = [];
     targets.forEach(function (c) {
       var b = findBarang(c, sku);
-      var fields = { nama: c === 'Berau' && cfg('barangLaporan', {}).Berau ? str(p.nama).toUpperCase() : str(p.nama), kategori: str(p.kategori) || 'Gabus', ukuran: str(p.ukuran), satuan: str(p.satuan) || 'pcs',
+      var fields = { nama: cfg('barangLaporan', {})[c] ? str(p.nama).toUpperCase() : str(p.nama), kategori: str(p.kategori) || 'Gabus', ukuran: str(p.ukuran), satuan: str(p.satuan) || 'pcs',
         minStok: num(p.minStok), batasAman: num(p.batasAman), hargaGrosir: num(p.hargaGrosir), hargaEceran: num(p.hargaEceran), hpp: num(p.hpp), kolomBuku: str(p.kolomBuku) || str(p.nama) };
       if (b) {
         if (num(b.hpp) !== fields.hpp) audit(ctx.username, 'UBAH_HPP', { sku: sku, cabang: c, dari: num(b.hpp), ke: fields.hpp });
@@ -1868,7 +1871,7 @@ function createDocUEngine(store, env) {
   /* ---------- Data awal ---------- */
   function usulBarang(c) {
     var sudah = cfg('barangLaporan', {})[c], list = urutBarang(filter('Barang', function (b) { return str(b.cabang) === c && aktifBrg(b); }));
-    if (c !== 'Berau' || sudah) return list.map(function (b) { return { sku: str(b.sku), nama: str(b.nama), stok: num(b.stok) }; });
+    if (DOCU_CABANG_BARANG.indexOf(c) < 0 || sudah) return list.map(function (b) { return { sku: str(b.sku), nama: str(b.nama), stok: num(b.stok) }; });
     var pakai = barangTerpakai(c), ada = {};
     var out = DOCU_BARANG_BERAU.map(function (x) { ada[x[0]] = 1; var b = findBarang(c, x[0]); return { sku: x[0], nama: x[1], stok: b ? num(b.stok) : 0 }; });
     return out.concat(list.filter(function (b) { return !ada[str(b.sku)] && (num(b.stok) !== 0 || pakai[str(b.sku)]); }).map(function (b) { return { sku: str(b.sku), nama: str(b.nama), stok: num(b.stok) }; }));
@@ -1881,18 +1884,22 @@ function createDocUEngine(store, env) {
   }
   /* nama barang Berau mengikuti laporan Word Berau (huruf kapital). Barang bawaan yang tidak dipakai disembunyikan, bukan dihapus. */
   function pasangBarangBerau(ctx, c) {
-    var s = cfg('barangLaporan', {}); if (c !== 'Berau' || s[c]) return;
+    var s = cfg('barangLaporan', {}); if (DOCU_CABANG_BARANG.indexOf(c) < 0 || s[c]) return;
     var pakai = barangTerpakai(c), ada = {};
     DOCU_BARANG_BERAU.forEach(function (x) {
       ada[x[0]] = 1; var b = findBarang(c, x[0]), cm = x[2] === 'Lembaran';
       if (!b) b = store.insert('Barang', { sku: x[0], cabang: c, stok: 0, terjual: 0, hpp: 0, minStok: cm ? 0 : 20, batasAman: cm ? 0 : 80, kolomBuku: x[1], hargaGrosir: 0, hargaEceran: 0, nonaktif: '' });
       b.nama = x[1]; b.kategori = x[2]; b.ukuran = ''; b.satuan = b.satuan || (cm ? 'lembar' : 'pcs'); b.nonaktif = ''; if (cm) { b.minStok = 0; b.batasAman = 0; }
-      if (!num(b.hargaGrosir)) b.hargaGrosir = x[3]; if (!num(b.hargaEceran)) b.hargaEceran = x[4];
+      if (c === 'Berau') { if (!num(b.hargaGrosir)) b.hargaGrosir = x[3]; if (!num(b.hargaEceran)) b.hargaEceran = x[4]; }
       b.diperbarui = iso(); store.save('Barang', b);
     });
     filter('Barang', function (b) { return str(b.cabang) === c && !ada[str(b.sku)] && num(b.stok) === 0 && !pakai[str(b.sku)]; }).forEach(function (b) { b.nonaktif = 'Ya'; store.save('Barang', b); });
-    s[c] = true; setCfg('barangLaporan', s); audit(ctx.username, 'NAMA_BARANG_BERAU', 'Nama barang Berau disesuaikan dengan laporan Word Berau');
+    s[c] = true; setCfg('barangLaporan', s); audit(ctx.username, 'NAMA_BARANG_' + c.toUpperCase(), 'Pilihan barang ' + c + ' memakai daftar 13 barang laporan');
   }
+  A.pakaiBarangLaporan = { owner: true, write: true, fn: function (ctx, p) {
+    var c = writeCab(ctx, p.cabang); if (DOCU_CABANG_BARANG.indexOf(c) < 0) fail('VALID', 'Daftar barang ini hanya untuk ' + DOCU_CABANG_BARANG.join(' dan ') + '.');
+    pasangBarangBerau(ctx, c); return { cabang: c };
+  } };
   A.getDataAwal = { fn: function (ctx, p) { var c = writeCab(ctx, p.cabang); return { cabang: c, awal: dataAwal(c), barang: usulBarang(c), kas: saldo(c).laci }; } };
   A.simpanDataAwal = { owner: true, write: true, fn: function (ctx, p) {
     var c = writeCab(ctx, p.cabang), tgl = str(p.tanggal), kas = round(p.kas), stok = p.stok || {}, all = cfg('laporanAwal', {}), lama = all[c] || null;
@@ -2219,7 +2226,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.4.0';
+const SERVER_MIN = '1.4.2';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -3790,6 +3797,7 @@ class DocUView extends ItemView {
     const alerts = [];
     if (sm.stokHabis + sm.stokMenipis) alerts.push(['triangle-alert', sm.stokHabis + ' barang habis & ' + sm.stokMenipis + ' menipis', () => this.chip('menipis'), 'is-warn']);
     if (this.isOwner() && d.laporan) d.laporan.mintaUbah.forEach((t) => alerts.push(['file-text', 'Admin minta mengubah laporan ' + fmtYmd(t), () => this.bukaLaporan(t), 'is-warn']));
+    if (this.isOwner() && d.barangLaporan) DOCU_CABANG_BARANG.filter((x) => !d.barangLaporan[x] && [x, 'SEMUA'].indexOf(this.s.cabang) >= 0).forEach((x) => alerts.push(['package', 'Pilihan 13 barang baru untuk ' + x + ' belum dipakai', () => { this.s.lapCabang = x; this.go('daftarbarang'); }, 'is-info']));
     if (sm.piutangJatuhTempo) alerts.push(['credit-card', sm.piutangJatuhTempo + ' cicilan kredit sudah waktunya ditagih', () => this.chip('jatuhtempo'), 'is-info']);
     if (sm.kasbonMenunggu && this.isOwner()) alerts.push(['hand-coins', sm.kasbonMenunggu + ' pengajuan kasbon menunggu persetujuan', () => this.go('kasbon', { kasbonTab: 'kasbon' }), 'is-info']);
     if (sm.mintaHapus && this.isOwner()) alerts.push(['trash-2', sm.mintaHapus + ' permintaan hapus transaksi', () => this.go('riwayat'), 'is-warn']);
@@ -4618,18 +4626,23 @@ class DocUView extends ItemView {
 
   /* ---------- daftar barang ---------- */
   scrDaftarBarang(c) {
-    const cab = this.lapCab(), own = this.isOwner(), T = this.wide ? '' : 'is-tinggi', list = this.s.data.barang.filter((b) => b.cabang === cab), bh = (n) => (n ? this.nn(n) : 'Belum diisi');
-    this.appBar(c, 'Daftar barang ' + cab, null, cab === 'Berau' ? 'Nama barang mengikuti laporan Berau, semua huruf kapital.' : 'Barang di Cabang ' + cab + '.');
-    const body = c.createDiv({ cls: 'dz-isi' }), g = body.createDiv({ cls: 'dz-kolom is-barang' }), k = this.kartu(g), t = k.createDiv({ cls: 'dz-gulir-x' }).createEl('table', { cls: 'dz-tabel is-barang' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Kelompok', 'Harga grosir', 'Harga eceran', 'Stok'].forEach((x) => h.createEl('th', { text: x }));
+    const cab = this.lapCab(), own = this.isOwner(), pakai = !!(this.s.data.barangLaporan || {})[cab], T = this.wide ? '' : 'is-tinggi', list = this.s.data.barang.filter((b) => b.cabang === cab), bh = (n) => (n ? this.nn(n) : 'Belum diisi');
+    this.appBar(c, 'Daftar barang ' + cab, null, pakai ? 'Nama barang mengikuti laporan, semua huruf kapital.' : 'Barang di Cabang ' + cab + '.');
+    const body = c.createDiv({ cls: 'dz-isi' });
+    if (own && !pakai && DOCU_CABANG_BARANG.indexOf(cab) >= 0) {
+      const q = body.createDiv({ cls: 'dz-pesan is-kuning' }); q.createDiv({ cls: 'docu-grow', text: 'Pakai pilihan barang laporan di ' + cab + ': ' + DOCU_BARANG_BERAU.map((x) => x[1]).join(', ') + '. Barang lama yang stoknya 0 dan belum pernah dipakai disembunyikan.' });
+      this.tmb(q, 'Pakai daftar ini', 'is-utama', async (bt) => { bt.disabled = true; try { await this.p.api.call('pakaiBarangLaporan', { cabang: cab }); this.s.awalX = null; new Notice('Pilihan barang ' + cab + ' sudah diganti'); await this.refresh(false, true); this.renderContent(true); } catch (e) { new Notice(e.message, 7000); bt.disabled = false; } });
+    }
+    const g = body.createDiv({ cls: 'dz-kolom is-barang' }), k = this.kartu(g), t = k.createDiv({ cls: 'dz-gulir-x' }).createEl('table', { cls: 'dz-tabel is-barang' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Kelompok', 'Harga grosir', 'Harga eceran', 'Stok'].forEach((x) => h.createEl('th', { text: x }));
     const b = t.createEl('tbody'); list.forEach((x) => { const r = b.createEl('tr', { cls: own ? 'is-klik' : '' }); [x.nama, x.kategori, bh(x.hargaGrosir), bh(x.hargaEceran), x.stok ? String(x.stok) : 'Habis'].forEach((y) => r.createEl('td', { text: y })); if (own) r.onclick = () => this.formBarang(x); }); if (!own) return;
     k.createDiv({ cls: 'dz-redup', text: 'Tekan barangnya untuk mengubah harga atau nama.' });
     const v = this.s.barangBaru || (this.s.barangBaru = { nama: '', kategori: 'Gabus', hargaGrosir: '', hargaEceran: '', stokAwal: '' }), f = this.kartu(g, 'Tambah barang');
-    this.inTeks(this.label(f, 'Nama barang'), v.nama, (x) => { v.nama = x; }, { ph: cab === 'Berau' ? 'Otomatis huruf kapital' : '', cls: T + (cab === 'Berau' ? ' is-kapital' : '') }); this.inPilih(this.label(f, 'Kelompok'), ['Gabus', 'Lembaran'], v.kategori, (x) => { v.kategori = x; }, { cls: T });
+    this.inTeks(this.label(f, 'Nama barang'), v.nama, (x) => { v.nama = x; }, { ph: pakai ? 'Otomatis huruf kapital' : '', cls: T + (pakai ? ' is-kapital' : '') }); this.inPilih(this.label(f, 'Kelompok'), ['Gabus', 'Lembaran'], v.kategori, (x) => { v.kategori = x; }, { cls: T });
     const dua = f.createDiv({ cls: 'dz-duakol' }); this.inAngka(this.label(dua, 'Harga grosir'), v.hargaGrosir, (n) => { v.hargaGrosir = n; }, { cls: T }); this.inAngka(this.label(dua, 'Harga eceran'), v.hargaEceran, (n) => { v.hargaEceran = n; }, { cls: T }); this.inAngka(this.label(f, 'Stok sekarang'), v.stokAwal, (n) => { v.stokAwal = n; }, { cls: T });
     f.createDiv({ cls: 'dz-redup', text: 'Harga dipakai untuk menandai harga yang salah ketik.' }); const err = f.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } });
     this.tmb(f, 'Simpan barang', 'is-utama is-penuh', async (bt) => {
       const nm = v.nama.trim(); if (!nm) { err.setText('Nama barang belum diisi.'); return; } if (list.some((x) => x.nama.trim().toUpperCase() === nm.toUpperCase())) { err.setText('Barang ' + nm.toUpperCase() + ' sudah ada.'); return; }
-      bt.disabled = true; try { await this.p.api.call('saveBarang', { cabang: cab, sku: nm.toUpperCase().replace(/[^A-Z0-9]/g, ''), nama: cab === 'Berau' ? nm.toUpperCase() : nm, kategori: v.kategori, satuan: v.kategori === 'Lembaran' ? 'lembar' : 'pcs', hargaGrosir: v.hargaGrosir || 0, hargaEceran: v.hargaEceran || 0, stokAwal: v.stokAwal || 0 }); this.s.barangBaru = null; new Notice('Barang tersimpan'); await this.refresh(false, true); this.renderContent(true); } catch (e) { err.setText(e.message); bt.disabled = false; }
+      bt.disabled = true; try { await this.p.api.call('saveBarang', { cabang: cab, sku: nm.toUpperCase().replace(/[^A-Z0-9]/g, ''), nama: pakai ? nm.toUpperCase() : nm, kategori: v.kategori, satuan: v.kategori === 'Lembaran' ? 'lembar' : 'pcs', hargaGrosir: v.hargaGrosir || 0, hargaEceran: v.hargaEceran || 0, stokAwal: v.stokAwal || 0 }); this.s.barangBaru = null; new Notice('Barang tersimpan'); await this.refresh(false, true); this.renderContent(true); } catch (e) { err.setText(e.message); bt.disabled = false; }
     });
   }
 

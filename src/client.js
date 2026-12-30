@@ -83,7 +83,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.4.0';
+const SERVER_MIN = '1.4.2';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -1654,6 +1654,7 @@ class DocUView extends ItemView {
     const alerts = [];
     if (sm.stokHabis + sm.stokMenipis) alerts.push(['triangle-alert', sm.stokHabis + ' barang habis & ' + sm.stokMenipis + ' menipis', () => this.chip('menipis'), 'is-warn']);
     if (this.isOwner() && d.laporan) d.laporan.mintaUbah.forEach((t) => alerts.push(['file-text', 'Admin minta mengubah laporan ' + fmtYmd(t), () => this.bukaLaporan(t), 'is-warn']));
+    if (this.isOwner() && d.barangLaporan) DOCU_CABANG_BARANG.filter((x) => !d.barangLaporan[x] && [x, 'SEMUA'].indexOf(this.s.cabang) >= 0).forEach((x) => alerts.push(['package', 'Pilihan 13 barang baru untuk ' + x + ' belum dipakai', () => { this.s.lapCabang = x; this.go('daftarbarang'); }, 'is-info']));
     if (sm.piutangJatuhTempo) alerts.push(['credit-card', sm.piutangJatuhTempo + ' cicilan kredit sudah waktunya ditagih', () => this.chip('jatuhtempo'), 'is-info']);
     if (sm.kasbonMenunggu && this.isOwner()) alerts.push(['hand-coins', sm.kasbonMenunggu + ' pengajuan kasbon menunggu persetujuan', () => this.go('kasbon', { kasbonTab: 'kasbon' }), 'is-info']);
     if (sm.mintaHapus && this.isOwner()) alerts.push(['trash-2', sm.mintaHapus + ' permintaan hapus transaksi', () => this.go('riwayat'), 'is-warn']);
@@ -2482,18 +2483,23 @@ class DocUView extends ItemView {
 
   /* ---------- daftar barang ---------- */
   scrDaftarBarang(c) {
-    const cab = this.lapCab(), own = this.isOwner(), T = this.wide ? '' : 'is-tinggi', list = this.s.data.barang.filter((b) => b.cabang === cab), bh = (n) => (n ? this.nn(n) : 'Belum diisi');
-    this.appBar(c, 'Daftar barang ' + cab, null, cab === 'Berau' ? 'Nama barang mengikuti laporan Berau, semua huruf kapital.' : 'Barang di Cabang ' + cab + '.');
-    const body = c.createDiv({ cls: 'dz-isi' }), g = body.createDiv({ cls: 'dz-kolom is-barang' }), k = this.kartu(g), t = k.createDiv({ cls: 'dz-gulir-x' }).createEl('table', { cls: 'dz-tabel is-barang' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Kelompok', 'Harga grosir', 'Harga eceran', 'Stok'].forEach((x) => h.createEl('th', { text: x }));
+    const cab = this.lapCab(), own = this.isOwner(), pakai = !!(this.s.data.barangLaporan || {})[cab], T = this.wide ? '' : 'is-tinggi', list = this.s.data.barang.filter((b) => b.cabang === cab), bh = (n) => (n ? this.nn(n) : 'Belum diisi');
+    this.appBar(c, 'Daftar barang ' + cab, null, pakai ? 'Nama barang mengikuti laporan, semua huruf kapital.' : 'Barang di Cabang ' + cab + '.');
+    const body = c.createDiv({ cls: 'dz-isi' });
+    if (own && !pakai && DOCU_CABANG_BARANG.indexOf(cab) >= 0) {
+      const q = body.createDiv({ cls: 'dz-pesan is-kuning' }); q.createDiv({ cls: 'docu-grow', text: 'Pakai pilihan barang laporan di ' + cab + ': ' + DOCU_BARANG_BERAU.map((x) => x[1]).join(', ') + '. Barang lama yang stoknya 0 dan belum pernah dipakai disembunyikan.' });
+      this.tmb(q, 'Pakai daftar ini', 'is-utama', async (bt) => { bt.disabled = true; try { await this.p.api.call('pakaiBarangLaporan', { cabang: cab }); this.s.awalX = null; new Notice('Pilihan barang ' + cab + ' sudah diganti'); await this.refresh(false, true); this.renderContent(true); } catch (e) { new Notice(e.message, 7000); bt.disabled = false; } });
+    }
+    const g = body.createDiv({ cls: 'dz-kolom is-barang' }), k = this.kartu(g), t = k.createDiv({ cls: 'dz-gulir-x' }).createEl('table', { cls: 'dz-tabel is-barang' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Kelompok', 'Harga grosir', 'Harga eceran', 'Stok'].forEach((x) => h.createEl('th', { text: x }));
     const b = t.createEl('tbody'); list.forEach((x) => { const r = b.createEl('tr', { cls: own ? 'is-klik' : '' }); [x.nama, x.kategori, bh(x.hargaGrosir), bh(x.hargaEceran), x.stok ? String(x.stok) : 'Habis'].forEach((y) => r.createEl('td', { text: y })); if (own) r.onclick = () => this.formBarang(x); }); if (!own) return;
     k.createDiv({ cls: 'dz-redup', text: 'Tekan barangnya untuk mengubah harga atau nama.' });
     const v = this.s.barangBaru || (this.s.barangBaru = { nama: '', kategori: 'Gabus', hargaGrosir: '', hargaEceran: '', stokAwal: '' }), f = this.kartu(g, 'Tambah barang');
-    this.inTeks(this.label(f, 'Nama barang'), v.nama, (x) => { v.nama = x; }, { ph: cab === 'Berau' ? 'Otomatis huruf kapital' : '', cls: T + (cab === 'Berau' ? ' is-kapital' : '') }); this.inPilih(this.label(f, 'Kelompok'), ['Gabus', 'Lembaran'], v.kategori, (x) => { v.kategori = x; }, { cls: T });
+    this.inTeks(this.label(f, 'Nama barang'), v.nama, (x) => { v.nama = x; }, { ph: pakai ? 'Otomatis huruf kapital' : '', cls: T + (pakai ? ' is-kapital' : '') }); this.inPilih(this.label(f, 'Kelompok'), ['Gabus', 'Lembaran'], v.kategori, (x) => { v.kategori = x; }, { cls: T });
     const dua = f.createDiv({ cls: 'dz-duakol' }); this.inAngka(this.label(dua, 'Harga grosir'), v.hargaGrosir, (n) => { v.hargaGrosir = n; }, { cls: T }); this.inAngka(this.label(dua, 'Harga eceran'), v.hargaEceran, (n) => { v.hargaEceran = n; }, { cls: T }); this.inAngka(this.label(f, 'Stok sekarang'), v.stokAwal, (n) => { v.stokAwal = n; }, { cls: T });
     f.createDiv({ cls: 'dz-redup', text: 'Harga dipakai untuk menandai harga yang salah ketik.' }); const err = f.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } });
     this.tmb(f, 'Simpan barang', 'is-utama is-penuh', async (bt) => {
       const nm = v.nama.trim(); if (!nm) { err.setText('Nama barang belum diisi.'); return; } if (list.some((x) => x.nama.trim().toUpperCase() === nm.toUpperCase())) { err.setText('Barang ' + nm.toUpperCase() + ' sudah ada.'); return; }
-      bt.disabled = true; try { await this.p.api.call('saveBarang', { cabang: cab, sku: nm.toUpperCase().replace(/[^A-Z0-9]/g, ''), nama: cab === 'Berau' ? nm.toUpperCase() : nm, kategori: v.kategori, satuan: v.kategori === 'Lembaran' ? 'lembar' : 'pcs', hargaGrosir: v.hargaGrosir || 0, hargaEceran: v.hargaEceran || 0, stokAwal: v.stokAwal || 0 }); this.s.barangBaru = null; new Notice('Barang tersimpan'); await this.refresh(false, true); this.renderContent(true); } catch (e) { err.setText(e.message); bt.disabled = false; }
+      bt.disabled = true; try { await this.p.api.call('saveBarang', { cabang: cab, sku: nm.toUpperCase().replace(/[^A-Z0-9]/g, ''), nama: pakai ? nm.toUpperCase() : nm, kategori: v.kategori, satuan: v.kategori === 'Lembaran' ? 'lembar' : 'pcs', hargaGrosir: v.hargaGrosir || 0, hargaEceran: v.hargaEceran || 0, stokAwal: v.stokAwal || 0 }); this.s.barangBaru = null; new Notice('Barang tersimpan'); await this.refresh(false, true); this.renderContent(true); } catch (e) { err.setText(e.message); bt.disabled = false; }
     });
   }
 

@@ -1,5 +1,11 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.4.2 — 30 Desember 2026
+- Cabang **Tarakan** memakai pilihan barang yang sama dengan Berau: 75T, 75P, 35 STD, NEW, 30K, TGG, WW, 120, 2 CM, 3 CM, 5 CM, 8 CM, 25 CM. Harga Tarakan tidak diambil dari Berau.
+- Owner bisa langsung memakainya lewat Laporan Harian > Daftar barang > Pakai daftar ini, tanpa menunggu Data awal.
+- Samarinda dan Palu tidak berubah.
+- Server **Code.gs v1.4.2 wajib dipasang**.
+
 ## 1.4.1 — 30 Desember 2026
 Tampilan disamakan dengan rancangan "DocUsaha 1.4", di laptop dan HP. Server tetap **Code.gs v1.4.0**, tidak perlu diganti lagi.
 - Menu samping, beranda, Laporan Harian, Kredit, Data awal, Tambah kredit lama, Daftar barang, Ubah laporan lama, dan Laporan jadi mengikuti gambar rancangan.
