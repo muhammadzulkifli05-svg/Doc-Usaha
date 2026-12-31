@@ -1,6 +1,6 @@
-/* DocUsaha (Doc-U) — server Apps Script v1.4.2 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) — server Apps Script v1.4.3 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
- * CARA MEMASANG / MEMPERBARUI (server v1.4.2)
+ * CARA MEMASANG / MEMPERBARUI (server v1.4.3)
  * 1. Buka Google Sheet DocUsaha → Ekstensi → Apps Script.
  * 2. Hapus SELURUH isi Code.gs, tempel seluruh file ini, klik Simpan (ikon disket).
  * 3. Pasang baru  : jalankan fungsi "setup" (pilih di atas → Jalankan), lalu
@@ -18,7 +18,7 @@
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.4.2';
+var DOCU_VERSION = '1.4.3';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -2078,6 +2078,29 @@ function createDocUEngine(store, env) {
     if (!find('Pelanggan', function (r) { return lc(r.nama) === lc(nama); })) store.insert('Pelanggan', { id: uid('C'), nama: nama, wa: str(p.wa), catatan: '', cabang: c, totalBelanja: 0, jumlahTransaksi: 0, terakhir: iso() });
     activity(ctx, c, 'KREDIT_LAMA', 'Kredit lama ' + nama + ' (' + tgl + '), sisa ' + rp(x.sisa), x.sisa, false, x.id);
     audit(ctx.username, 'KREDIT_LAMA', { id: x.id, cabang: c, nama: nama, tanggal: tgl, total: total, terbayar: bayar });
+    return { piutang: pubPiutang(x) };
+  } };
+  /* v1.4.3: betulkan salah ketik. Pembayaran yang sudah tercatat di laporan tidak disentuh. */
+  A.ubahKreditLama = { write: true, fn: function (ctx, p) {
+    var x = find('Piutang', function (r) { return str(r.id) === str(p.id); });
+    if (!x || !truthy(x.lama) || str(x.status) === 'Batal') fail('VALID', 'Kredit lama tidak ditemukan.');
+    checkCab(ctx, x.cabang);
+    var lama = pubPiutang(x), nama = str(p.nama), tgl = str(p.tanggal), total = round(p.total), awal = round(p.terbayar);
+    var dibayar = filter('Transaksi', function (t) { return t.jenis === 'CICILAN' && live(t) && str(json(t.detail, {}).piutangId) === str(x.id); }).reduce(function (a, t) { return a + num(t.nominal); }, 0);
+    if (!nama) fail('VALID', 'Nama pelanggan wajib diisi.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl) || tgl > ymd()) fail('VALID', 'Tanggal kredit tidak valid.');
+    if (total <= 0) fail('VALID', 'Jumlah kredit harus lebih dari 0.');
+    if (dibayar && (nama !== str(x.nama) || tgl !== lama.tanggal)) fail('VALID', 'Nama dan tanggal tidak bisa diubah karena kredit ini sudah ada pembayarannya di laporan.');
+    if (dibayar && awal >= 0 && awal + dibayar > total) fail('VALID', 'Jumlah kredit lebih kecil dari yang sudah dibayar (' + rp(awal + dibayar) + ').');
+    if (awal < 0 || (!dibayar && awal >= total)) fail('VALID', 'Yang sudah dibayar harus lebih kecil dari jumlah kredit.');
+    if (find('Piutang', function (r) { return str(r.id) !== str(x.id) && str(r.cabang) === str(x.cabang) && str(r.status) !== 'Batal' && lc(r.nama) === lc(nama) && num(r.total) === total && pubPiutang(r).tanggal === tgl; })) fail('VALID', 'Kredit ' + nama + ' tanggal ' + tgl + ' dengan jumlah yang sama sudah ada.');
+    var w = tgl === lama.tanggal ? x.waktu : waktuPada(tgl), r = lama.riwayat.filter(function (z) { return !z.lama; });
+    if (awal) r.unshift({ waktu: w, tanggal: tgl, nominal: awal, user: ctx.username, sumber: 'Sebelum Laporan Harian', lama: true });
+    x.nama = nama; x.waktu = w; x.total = total; x.terbayar = awal + dibayar; x.sisa = total - x.terbayar; x.catatan = str(p.catatan); x.riwayat = JSON.stringify(r);
+    x.status = x.sisa <= 0 ? 'Lunas' : x.terbayar ? 'Dicicil' : 'Belum Lunas'; store.save('Piutang', x);
+    if (!find('Pelanggan', function (c) { return lc(c.nama) === lc(nama); })) store.insert('Pelanggan', { id: uid('C'), nama: nama, wa: str(x.wa), catatan: '', cabang: x.cabang, totalBelanja: 0, jumlahTransaksi: 0, terakhir: iso() });
+    audit(ctx.username, 'UBAH_KREDIT_LAMA', { id: x.id, cabang: x.cabang, dari: { nama: lama.nama, tanggal: lama.tanggal, total: lama.total, terbayar: lama.terbayar, catatan: lama.catatan }, ke: { nama: nama, tanggal: tgl, total: total, terbayar: x.terbayar, catatan: x.catatan } });
+    activity(ctx, x.cabang, 'KREDIT_LAMA', 'Kredit lama ' + nama + ' (' + tgl + ') diubah' + (total !== lama.total ? ' dari ' + rp(lama.total) + ' menjadi ' + rp(total) : '') + ', sisa ' + rp(x.sisa), x.sisa, false, x.id);
     return { piutang: pubPiutang(x) };
   } };
   A.hapusKreditLama = { write: true, fn: function (ctx, p) {

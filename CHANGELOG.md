@@ -1,5 +1,11 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.4.3 — 31 Desember 2026
+- **Kredit lama bisa diubah**: tombol "Ubah" di halaman Kredit dan di daftar "Sudah dimasukkan" pada Tambah kredit lama, di laptop dan HP. Nama, tanggal, jumlah, yang sudah dibayar, dan catatan bisa dibetulkan.
+- Kalau kredit sudah ada pembayarannya di laporan, nama dan tanggal dikunci, dan jumlahnya tidak boleh lebih kecil dari yang sudah dibayar.
+- Stok dan kas tidak berubah. Angka sebelum dan sesudahnya tercatat di jejak audit.
+- Server **Code.gs v1.4.3 wajib dipasang**.
+
 ## 1.4.2 — 30 Desember 2026
 - Cabang **Tarakan** memakai pilihan barang yang sama dengan Berau: 75T, 75P, 35 STD, NEW, 30K, TGG, WW, 120, 2 CM, 3 CM, 5 CM, 8 CM, 25 CM. Harga Tarakan tidak diambil dari Berau.
 - Owner bisa langsung memakainya lewat Laporan Harian > Daftar barang > Pakai daftar ini, tanpa menunggu Data awal.

@@ -1,7 +1,7 @@
 {
   "id": "docusaha",
   "name": "DocUsaha (Doc-U)",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "minAppVersion": "1.4.0",
   "description": "Monitoring stok, penjualan & nama pemesan, pengeluaran harian, gaji & kasbon, piutang, multi-cabang, dan token login 1 bulan. Tersinkron ke Google Sheet untuk laptop & HP.",
   "author": "DocUsaha",

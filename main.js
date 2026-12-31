@@ -1,4 +1,4 @@
-/* DocUsaha (Doc-U) v1.4.2 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) v1.4.3 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
  * DocUsaha (Doc-U) — Plugin Obsidian
  * Laptop (Windows/Mac/Linux) & HP (Android/iOS) · Server: Google Sheet + Apps Script
@@ -16,7 +16,7 @@ const { Plugin, ItemView, Modal, Notice, PluginSettingTab, Setting, requestUrl, 
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.4.2';
+var DOCU_VERSION = '1.4.3';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -2078,6 +2078,29 @@ function createDocUEngine(store, env) {
     audit(ctx.username, 'KREDIT_LAMA', { id: x.id, cabang: c, nama: nama, tanggal: tgl, total: total, terbayar: bayar });
     return { piutang: pubPiutang(x) };
   } };
+  /* v1.4.3: betulkan salah ketik. Pembayaran yang sudah tercatat di laporan tidak disentuh. */
+  A.ubahKreditLama = { write: true, fn: function (ctx, p) {
+    var x = find('Piutang', function (r) { return str(r.id) === str(p.id); });
+    if (!x || !truthy(x.lama) || str(x.status) === 'Batal') fail('VALID', 'Kredit lama tidak ditemukan.');
+    checkCab(ctx, x.cabang);
+    var lama = pubPiutang(x), nama = str(p.nama), tgl = str(p.tanggal), total = round(p.total), awal = round(p.terbayar);
+    var dibayar = filter('Transaksi', function (t) { return t.jenis === 'CICILAN' && live(t) && str(json(t.detail, {}).piutangId) === str(x.id); }).reduce(function (a, t) { return a + num(t.nominal); }, 0);
+    if (!nama) fail('VALID', 'Nama pelanggan wajib diisi.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl) || tgl > ymd()) fail('VALID', 'Tanggal kredit tidak valid.');
+    if (total <= 0) fail('VALID', 'Jumlah kredit harus lebih dari 0.');
+    if (dibayar && (nama !== str(x.nama) || tgl !== lama.tanggal)) fail('VALID', 'Nama dan tanggal tidak bisa diubah karena kredit ini sudah ada pembayarannya di laporan.');
+    if (dibayar && awal >= 0 && awal + dibayar > total) fail('VALID', 'Jumlah kredit lebih kecil dari yang sudah dibayar (' + rp(awal + dibayar) + ').');
+    if (awal < 0 || (!dibayar && awal >= total)) fail('VALID', 'Yang sudah dibayar harus lebih kecil dari jumlah kredit.');
+    if (find('Piutang', function (r) { return str(r.id) !== str(x.id) && str(r.cabang) === str(x.cabang) && str(r.status) !== 'Batal' && lc(r.nama) === lc(nama) && num(r.total) === total && pubPiutang(r).tanggal === tgl; })) fail('VALID', 'Kredit ' + nama + ' tanggal ' + tgl + ' dengan jumlah yang sama sudah ada.');
+    var w = tgl === lama.tanggal ? x.waktu : waktuPada(tgl), r = lama.riwayat.filter(function (z) { return !z.lama; });
+    if (awal) r.unshift({ waktu: w, tanggal: tgl, nominal: awal, user: ctx.username, sumber: 'Sebelum Laporan Harian', lama: true });
+    x.nama = nama; x.waktu = w; x.total = total; x.terbayar = awal + dibayar; x.sisa = total - x.terbayar; x.catatan = str(p.catatan); x.riwayat = JSON.stringify(r);
+    x.status = x.sisa <= 0 ? 'Lunas' : x.terbayar ? 'Dicicil' : 'Belum Lunas'; store.save('Piutang', x);
+    if (!find('Pelanggan', function (c) { return lc(c.nama) === lc(nama); })) store.insert('Pelanggan', { id: uid('C'), nama: nama, wa: str(x.wa), catatan: '', cabang: x.cabang, totalBelanja: 0, jumlahTransaksi: 0, terakhir: iso() });
+    audit(ctx.username, 'UBAH_KREDIT_LAMA', { id: x.id, cabang: x.cabang, dari: { nama: lama.nama, tanggal: lama.tanggal, total: lama.total, terbayar: lama.terbayar, catatan: lama.catatan }, ke: { nama: nama, tanggal: tgl, total: total, terbayar: x.terbayar, catatan: x.catatan } });
+    activity(ctx, x.cabang, 'KREDIT_LAMA', 'Kredit lama ' + nama + ' (' + tgl + ') diubah' + (total !== lama.total ? ' dari ' + rp(lama.total) + ' menjadi ' + rp(total) : '') + ', sisa ' + rp(x.sisa), x.sisa, false, x.id);
+    return { piutang: pubPiutang(x) };
+  } };
   A.hapusKreditLama = { write: true, fn: function (ctx, p) {
     var x = find('Piutang', function (r) { return str(r.id) === str(p.id); });
     if (!x || !truthy(x.lama) || str(x.status) === 'Batal') fail('VALID', 'Kredit lama tidak ditemukan.');
@@ -2226,7 +2249,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.4.2';
+const SERVER_MIN = '1.4.3';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -4661,7 +4684,7 @@ class DocUView extends ItemView {
     };
     if (this.wide) { const w = k.createDiv({ cls: 'dz-kelompok' }); this.tmb(w, 'Simpan dan tambah lagi', 'is-utama', simpan(true)); this.tmb(w, 'Simpan', 'is-biasa', simpan(false)); setTimeout(() => nm.focus(), 0); } else { this.tmb(g, 'Simpan dan tambah lagi', 'is-lembut is-penuh', simpan(true)); this.kaki = (el) => this.tmb(el, 'Simpan', 'is-utama is-penuh is-tinggi', simpan(false)); }
     const r = this.kartu(g, 'Tidak mengubah stok dan kas'); r.createDiv({ cls: 'dz-redup', text: 'Barangnya sudah keluar sebelum laporan pertama, jadi yang dicatat hanya sisa tagihannya. Pembayaran setelah ini masuk ke laporan seperti biasa.' });
-    const l = K && !K.err ? K.piutang.filter((x) => x.lama && x.cabang === cab) : []; if (l.length) { r.createDiv({ cls: 'dz-h2 dz-jarak', text: 'Sudah dimasukkan' }); l.sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1)).forEach((x) => { const z = r.createDiv({ cls: 'dz-brs' }), y = z.createSpan(); y.createEl('strong', { text: x.nama }); y.appendText ? y.appendText(', ' + tglPendek(x.tanggal)) : y.append(', ' + tglPendek(x.tanggal)); z.createSpan({ text: this.nn(x.total) }); }); this.baris2(r, 'Total', this.nn(l.reduce((a, x) => a + x.total, 0)), 'dz-tebal'); }
+    const l = K && !K.err ? K.piutang.filter((x) => x.lama && x.cabang === cab) : []; if (l.length) { r.createDiv({ cls: 'dz-h2 dz-jarak', text: 'Sudah dimasukkan' }); l.sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1)).forEach((x) => { const z = r.createDiv({ cls: 'dz-brs' }), y = z.createSpan(); y.createEl('strong', { text: x.nama }); y.appendText ? y.appendText(', ' + tglPendek(x.tanggal)) : y.append(', ' + tglPendek(x.tanggal)); const n = z.createSpan({ text: this.nn(x.total) }); this.tmb(n, 'Ubah', 'is-link is-kecil dz-ubah', () => this.formUbahKredit(x)).setAttr('aria-label', 'Ubah kredit ' + x.nama + ' ' + tglPendek(x.tanggal)); }); this.baris2(r, 'Total', this.nn(l.reduce((a, x) => a + x.total, 0)), 'dz-tebal'); }
   }
 
   /* ---------------- KREDIT: per nama, lunas & belum lunas ---------------- */
@@ -4694,6 +4717,7 @@ class DocUView extends ItemView {
       const r = el.createDiv({ cls: 'dz-kr' }); r.createDiv({ cls: 'dz-tebal', text: tglPendek(p.tanggal) }); const a = r.createDiv({ cls: 'docu-grow' }); a.createDiv({ text: p.lama ? p.catatan || 'Kredit lama' : String(p.barang).replace(/ ×/g, ' ') });
       if (!p.riwayat.length) a.createDiv({ cls: 'dz-kecil', text: 'Belum ada pembayaran' }); p.riwayat.forEach((z) => { const y = a.createDiv({ cls: 'dz-kecil', text: 'Dibayar ' + tglPendek(z.tanggal) + ', ' + angka(z.nominal) + (z.dp ? ' (DP)' : '') + (z.lama ? ', sebelum Laporan Harian' : z.sumber === 'Kas Laci' ? ', tunai' : ', transfer') }); if (z.foto) { const f = y.createEl('a', { text: ' Lihat bukti' }); f.onclick = () => this.bukaFoto(z.foto); } });
       if (p.jadwal.length && p.sisa > 0) a.createDiv({ cls: 'dz-kecil', text: 'Cicilan ke-' + p.terminKe + ' dari ' + p.terminDari + ', ' + angka(p.tagihanBerikut) + ', ' + tglPendek(p.jatuhTempoBerikut) });
+      if (p.lama) this.tmb(a, 'Ubah', 'is-link is-kecil dz-kiri', () => this.formUbahKredit(p));
       if (p.lama && !p.riwayat.some((z) => !z.lama)) this.tmb(a, 'Hapus kredit lama', 'is-teks is-kecil', () => new ConfirmModal(this.app, 'Hapus kredit lama ' + p.nama + '?', tglAngka(p.tanggal) + ', ' + rp(p.total) + '. Stok dan kas tidak berubah.', 'Hapus', async () => { await this.p.api.call('hapusKreditLama', { id: p.id }); new Notice('Kredit lama dihapus'); this.loadKredit(); this.refresh(false, true); }, true).open());
       const b = r.createDiv({ cls: 'dz-num' }); b.createDiv({ cls: 'dz-tebal', text: this.nn(p.total) }); const ok = p.status === 'Lunas'; b.createDiv({ cls: ok ? 'dz-lunas' : 'dz-belum', text: ok ? 'Lunas' : p.terbayar && p.sisa ? 'Sisa ' + this.nn(p.sisa) : p.sisa ? 'Belum lunas' : p.status }); if (!ok && !p.sisa && own) this.tmb(b, 'Tandai lunas', 'is-link', () => this.konfirmasiLunas(p));
     });
@@ -4708,6 +4732,26 @@ class DocUView extends ItemView {
     });
     this.tmb(r, 'Isi lunas', 'is-biasa', () => { V.n = buka.find((x) => x.id === V.id).sisa; const i = b.querySelector('input[inputmode]'); i.value = angka(V.n); }); this.tmb(r, 'Tagih WA', 'is-biasa', () => bukaWA(g.wa, 'Halo ' + g.nama + ',\nIni pengingat tagihan dari *DocUsaha Cabang ' + g.cabang + '*.\n\n' + buka.map((p) => '• ' + tglAngka(p.tanggal) + ': ' + (p.lama ? '' : p.barang + ', ') + 'sisa ' + rp(p.sisa)).join('\n') + '\n\n*Total sisa: ' + rp(g.sisa) + '*\n\nTerima kasih 🙏'));
     const kt = w.createDiv({ cls: 'dz-redup' }), ket = () => kt.setText('Otomatis masuk ke laporan ' + (V.t === this.lapHari() ? 'hari ini' : tglPendek(V.t)) + '.'); ket();
+  }
+
+  /* v1.4.3: betulkan kredit lama yang salah ketik */
+  formUbahKredit(p) {
+    const awal = p.riwayat.filter((z) => z.lama).reduce((a, z) => a + z.nominal, 0), dibayar = p.terbayar - awal, kunci = dibayar > 0;
+    new FormModal(this.app, { title: 'Ubah kredit lama', icon: 'pencil', submit: 'Simpan perubahan',
+      intro: kunci ? p.nama + ', ' + tglAngka(p.tanggal) + '. Sudah dibayar ' + rp(dibayar) + ' lewat laporan, jadi nama dan tanggalnya tidak bisa diubah.' : 'Stok dan kas tidak berubah.',
+      values: { nama: p.nama, tanggal: p.tanggal, total: p.total, terbayar: awal, catatan: p.catatan },
+      fields: (kunci ? [] : [{ key: 'nama', label: 'Nama pelanggan', required: true, datalist: this.s.data.pelanggan.map((x) => x.nama) }, { key: 'tanggal', label: 'Tanggal kredit', type: 'date', required: true }]).concat([
+        { key: 'total', label: 'Jumlah kredit', type: 'money', required: true }, { key: 'terbayar', label: 'Dibayar sebelum Laporan Harian', type: 'money' }, { key: 'catatan', label: 'Catatan, boleh kosong', full: true }]),
+      extra: (el) => { el.addClass('dz-biru'); el.createSpan({ text: 'Sisa kredit' }); el.createSpan({ cls: 'dz-19' }); },
+      onUpdate: (m) => { if (m.extraEl && m.extraEl.lastElementChild) m.extraEl.lastElementChild.setText(angkaMin((m.vals.total || 0) - (m.vals.terbayar || 0) - dibayar)); },
+      onSubmit: async (v) => {
+        let r; try { r = await this.p.api.call('ubahKreditLama', { id: p.id, nama: String(v.nama).trim(), tanggal: v.tanggal, total: v.total, terbayar: v.terbayar || 0, catatan: v.catatan }); }
+        catch (e) { throw /Aksi tidak dikenal/.test(e.message) ? new Error('Server belum diperbarui. Pasang Code.gs v' + SERVER_MIN + ' dulu.') : e; }
+        new Notice('Kredit ' + r.piutang.nama + ' diubah, sisa ' + angka(r.piutang.sisa)); this.s.bayarK = null; this.s.kreditNama = r.piutang.cabang + '|' + r.piutang.nama.toLowerCase();
+        /* perubahan sudah tersimpan: gagal memuat ulang tidak boleh terlihat sebagai gagal simpan */
+        await this.loadKredit(); this.refresh(false, true); const L = this.s.lap; if (L && L.d) { try { this.terimaLaporan(await this.p.api.call('laporanHarian', { cabang: L.cab, tanggal: L.tgl })); } catch (e) { /* dimuat lagi saat halaman dibuka */ } }
+      }
+    }).open();
   }
 
   konfirmasiLunas(p) {

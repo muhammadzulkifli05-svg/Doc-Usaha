@@ -867,3 +867,5 @@ body.docu-layar-penuh .app-container { padding-bottom: 0 !important; }
 @media (max-width: 600px) { .modal.docu-modal.dz-jadi { padding: 22px 18px; } .dz-jadi .modal-title { font-size: 20px; } }
 .docu-root.is-wide .dz-item-p:not(.is-on) button.dz-b { display: none; }
 .docu-root .docu-shead .docu-shead-select { margin-left: -4px !important; }
+/* v1.4.3: tombol Ubah kredit lama */
+.docu-root button.dz-b.dz-ubah { margin-left: 12px; vertical-align: middle; } .docu-root button.dz-b.dz-kiri { padding-left: 0; margin-right: 12px; } .dz-brs:has(> span > .dz-ubah) { align-items: center; padding: 4px 0; } .docu-modal .docu-form > .dz-biru { margin-top: 14px; }

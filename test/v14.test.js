@@ -144,4 +144,24 @@ cek(D(O('kasKecil')).perCabang[0].saldo === hi.kas.akhir, 'Kas Kecil = saldo lap
 /* data awal diubah: semuanya ikut */
 D(O('simpanDataAwal', { tanggal: '2026-11-22', kas: 977000, stok: { [S.WW]: 126 } }));
 cek(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas.akhir === 1317000 && sisa('09-12').WW === 113, 'mengubah data awal menghitung ulang semua hari');
+/* ---- v1.4.3: ubah kredit lama yang salah ketik ---- */
+{
+  const kas0 = JSON.stringify(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas), stok0 = JSON.stringify(db.Barang), ntx = db.Transaksi.length;
+  const k = D(A('kreditLama', { nama: 'Toko fortuna', tanggal: Y('01-11'), total: 258000 })).piutang, ub = (p, f) => (f || A)('ubahKreditLama', Object.assign({ id: k.id, nama: 'Toko fortuna', tanggal: Y('01-11'), total: 2580000, terbayar: 0 }, p));
+  let u = D(ub()).piutang;
+  cek(u.id === k.id && u.total === 2580000 && u.sisa === 2580000 && u.status === 'Belum Lunas' && u.tanggal === '2026-11-01', 'ubah 258.000 menjadi 2.580.000', u);
+  cek(JSON.stringify(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas) === kas0 && JSON.stringify(db.Barang) === stok0 && db.Transaksi.length === ntx, 'ubah kredit lama tidak mengubah stok, kas, dan transaksi');
+  cek(/258000/.test(JSON.stringify(db.Audit.filter((a) => a.aksi === 'UBAH_KREDIT_LAMA'))) , 'angka lama tercatat di jejak audit', Object.keys(db));
+  u = D(ub({ terbayar: 80000, tanggal: Y('02-11') })).piutang; cek(u.sisa === 2500000 && u.status === 'Dicicil' && u.riwayat.length === 1 && u.tanggal === '2026-11-02', 'ubah tanggal dan yang sudah dibayar', u);
+  u = D(ub()).piutang; cek(u.sisa === 2580000 && !u.riwayat.length && u.status === 'Belum Lunas', 'yang sudah dibayar bisa dikosongkan lagi');
+  cek(!ub({ total: 0 }).ok && !ub({ nama: '' }).ok && !ub({ terbayar: 2580000 }).ok && !ub({ terbayar: -1 }).ok && !ub({ tanggal: '2027-01-05' }).ok && !ub({ id: 'x' }).ok, 'isian yang salah ditolak');
+  cek(!ub({ nama: 'H. Hamma', tanggal: Y('30-09'), total: 5560000 }).ok, 'tidak bisa diubah menjadi kredit yang sudah ada');
+  D(O('saveUser', { username: 'admin.palu', password: 'admin123', nama: 'AP', role: 'admin', cabang: 'Palu' }));
+  const sp = D(R('login', { username: 'admin.palu', password: 'admin123', token: tok.Palu })).sid; cek(!ub({}, (a, p) => R(a, p, sp)).ok, 'admin cabang lain ditolak');
+  D(ub({ total: 258000 })); D(A('cicilan', { piutangId: k.id, nominal: 258000, sumber: 'Rekening/QRIS' })); u = D(ub()).piutang;
+  cek(u.status === 'Dicicil' && u.terbayar === 258000 && u.sisa === 2322000 && u.riwayat.length === 1, 'sudah lunas dengan angka salah: jumlah dibetulkan, pembayaran tetap', u);
+  cek(!ub({ total: 200000 }).ok && !ub({ nama: 'Lain' }).ok && !ub({ tanggal: Y('02-11') }).ok, 'setelah ada pembayaran: nama & tanggal dikunci, jumlah tidak boleh di bawah yang dibayar');
+  u = D(ub({ total: 258000 })).piutang; cek(u.status === 'Lunas' && u.sisa === 0, 'jumlah sama dengan yang dibayar = lunas');
+}
+
 console.log('\n' + pass + ' lolos, ' + failN + ' gagal'); process.exit(failN ? 1 : 0);
