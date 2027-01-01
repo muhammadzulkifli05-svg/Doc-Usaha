@@ -46,56 +46,86 @@ function docuToCell_(k, v) {
   return v;
 }
 
-/* ---------------- store berbasis Sheet ---------------- */
+/* ---------------- store berbasis Sheet ----------------
+ * v1.5.1 (lebih cepat): satu tab dibaca dengan satu panggilan, tab yang hanya ditambah barisnya tidak dibaca,
+ * dan semua perubahan dalam satu permintaan dikumpulkan lalu ditulis sekaligus sebelum kunci dilepas. */
 function DocuSheetStore_() {
-  var ss = docuSS_(), cache = {}, self = {};
+  var ss = docuSS_(), cache = {}, lembar = {}, tunda = {}, terkunci = false, self = {};
+  function sheet(t) { return lembar[t] || (lembar[t] = ss.getSheetByName(PREFIX + t) || docuEnsureSheet_(ss, t)); }
+  function antre(t) { return tunda[t] || (tunda[t] = { baru: [], ubah: {} }); }
   function load(t) {
     if (cache[t]) return cache[t];
-    var sh = ss.getSheetByName(PREFIX + t) || docuEnsureSheet_(ss, t);
-    var cols = DOCU_TABLES[t], last = sh.getLastRow(), out = [];
-    if (sh.getLastColumn() < cols.length) docuEnsureSheet_(ss, t); // kolom baru versi terbaru
-    if (last >= 2) {
-      var vals = sh.getRange(2, 1, last - 1, cols.length).getValues();
-      for (var i = 0; i < vals.length; i++) {
-        var o = { __row: i + 2 }, empty = true;
-        for (var j = 0; j < cols.length; j++) {
-          var v = vals[i][j];
-          if (v instanceof Date) v = docuFmtDate_(v);
-          o[cols[j]] = v;
-          if (v !== '' && v !== null) empty = false;
-        }
-        if (!empty) out.push(o);
+    var sh = sheet(t), cols = DOCU_TABLES[t], out = [], vals = sh.getDataRange().getValues();
+    if (vals[0].length < cols.length) docuEnsureSheet_(ss, t); // kolom baru versi terbaru
+    for (var i = 1; i < vals.length; i++) {
+      var o = { __row: i + 1 }, empty = true;
+      for (var j = 0; j < cols.length; j++) {
+        var v = vals[i][j]; if (v === undefined) v = '';
+        if (v instanceof Date) v = docuFmtDate_(v);
+        o[cols[j]] = v;
+        if (v !== '' && v !== null) empty = false;
       }
+      if (!empty) out.push(o);
     }
-    cache[t] = { sh: sh, rows: out };
+    if (tunda[t]) tunda[t].baru.forEach(function (b) { out.push(b.obj); });
+    cache[t] = { rows: out };
     return cache[t];
   }
   function rowValues(t, obj) { return DOCU_TABLES[t].map(function (k) { return docuToCell_(k, obj[k]); }); }
   self.rows = function (t) { return load(t).rows; };
   self.insert = function (t, obj) {
-    var c = load(t);
-    c.sh.appendRow(rowValues(t, obj));
-    obj.__row = c.sh.getLastRow();
-    c.rows.push(obj);
+    DOCU_TABLES[t].forEach(function (k) { if (obj[k] === undefined || obj[k] === null) obj[k] = ''; });
+    if (terkunci) { var a = antre(t); obj.__baru = a.baru.length; a.baru.push({ obj: obj, vals: rowValues(t, obj) }); }
+    else { var sh = sheet(t); sh.appendRow(rowValues(t, obj)); obj.__row = sh.getLastRow(); }
+    if (cache[t]) cache[t].rows.push(obj);
     return obj;
   };
   self.save = function (t, obj) {
-    var c = load(t);
+    if (obj.__baru !== undefined) { antre(t).baru[obj.__baru].vals = rowValues(t, obj); return obj; }
     if (!obj.__row) return self.insert(t, obj);
-    c.sh.getRange(obj.__row, 1, 1, DOCU_TABLES[t].length).setValues([rowValues(t, obj)]);
+    if (terkunci) antre(t).ubah[obj.__row] = rowValues(t, obj);
+    else sheet(t).getRange(obj.__row, 1, 1, DOCU_TABLES[t].length).setValues([rowValues(t, obj)]);
     return obj;
   };
+  /* tulis semua perubahan: baris yang berurutan digabung menjadi satu panggilan */
+  function tulis() {
+    var semua = tunda; tunda = {};
+    Object.keys(semua).forEach(function (t) {
+      var a = semua[t], sh = sheet(t), lebar = DOCU_TABLES[t].length, no = Object.keys(a.ubah).map(Number).sort(function (x, y) { return x - y; });
+      for (var i = 0; i < no.length;) {
+        var k = i + 1; while (k < no.length && no[k] === no[k - 1] + 1) k++;
+        sh.getRange(no[i], 1, k - i, lebar).setValues(no.slice(i, k).map(function (r) { return a.ubah[r]; })); i = k;
+      }
+      var n = a.baru.length; if (!n) return;
+      var mulai = sh.getLastRow() + 1;
+      if (n === 1) sh.appendRow(a.baru[0].vals);
+      else {
+        var muat = sh.getMaxRows(); if (mulai + n - 1 > muat) sh.insertRowsAfter(muat, mulai + n - 1 - muat);
+        sh.getRange(mulai, 1, n, lebar).setValues(a.baru.map(function (b) { return b.vals; }));
+      }
+      a.baru.forEach(function (b, x) { delete b.obj.__baru; b.obj.__row = mulai + x; });
+    });
+  }
+  /* cari kode transaksi tanpa membaca seluruh tab DU_Operasi (isinya besar) */
+  self.cariOperasi = function (opId) {
+    var a = tunda.Operasi, cocok = a && a.baru.filter(function (b) { return String(b.obj.opId) === opId; })[0]; if (cocok) return cocok.obj;
+    var sh = sheet('Operasi'), last = sh.getLastRow(); if (last < 2) return null;
+    var ids = sh.getRange(2, 1, last - 1, 1).getValues(), cols = DOCU_TABLES.Operasi;
+    for (var i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]) === opId) { var v = sh.getRange(i + 2, 1, 1, cols.length).getValues()[0], o = { __row: i + 2 }; cols.forEach(function (k, j) { o[k] = v[j]; }); return o; }
+    return null;
+  };
   self.rewrite = function (t, list) {
-    var c = load(t), cols = DOCU_TABLES[t], last = c.sh.getLastRow();
-    if (last >= 2) c.sh.getRange(2, 1, last - 1, cols.length).clearContent();
-    if (list.length) c.sh.getRange(2, 1, list.length, cols.length).setValues(list.map(function (o) { return rowValues(t, o); }));
+    var sh = sheet(t), cols = DOCU_TABLES[t], last = sh.getLastRow();
+    if (last >= 2) sh.getRange(2, 1, last - 1, cols.length).clearContent();
+    if (list.length) sh.getRange(2, 1, list.length, cols.length).setValues(list.map(function (o) { return rowValues(t, o); }));
     delete cache[t];
   };
   self.lock = function (fn) {
     var l = LockService.getScriptLock();
     l.waitLock(25000);
-    try { cache = {}; return fn(); }
-    finally { SpreadsheetApp.flush(); l.releaseLock(); }
+    cache = {}; tunda = {}; terkunci = true;
+    try { return fn(); }
+    finally { terkunci = false; try { tulis(); SpreadsheetApp.flush(); } finally { l.releaseLock(); } }
   };
   self.flush = function () { SpreadsheetApp.flush(); };
   return self;
@@ -247,7 +277,7 @@ function docuJson_(o) { return ContentService.createTextOutput(JSON.stringify(o)
 function doPost(e) {
   var body = {};
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) { return docuJson_({ ok: false, code: 'BAD', message: 'Body bukan JSON' }); }
-  return docuJson_(docuEngine_().handle(body.action, body.payload, body.sid, { device: body.device, versi: body.versi }));
+  return docuJson_(docuEngine_().handle(body.action, body.payload, body.sid, { device: body.device, versi: body.versi, muat: body.muat }));
 }
 
 /* Buka URL Web App di browser untuk mengecek server hidup */

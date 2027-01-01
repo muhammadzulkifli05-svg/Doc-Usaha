@@ -1,4 +1,4 @@
-/* DocUsaha (Doc-U) v1.5.0 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) v1.5.1 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
  * DocUsaha (Doc-U) — Plugin Obsidian
  * Laptop (Windows/Mac/Linux) & HP (Android/iOS) · Server: Google Sheet + Apps Script
@@ -16,7 +16,7 @@ const { Plugin, ItemView, Modal, Notice, PluginSettingTab, Setting, requestUrl, 
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.5.0';
+var DOCU_VERSION = '1.5.1';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -2142,7 +2142,7 @@ function createDocUEngine(store, env) {
   function jalankan(ctx, action, def, payload, meta) {
     var opId = def.write && payload && payload._opId ? str(payload._opId).slice(0, 64) : '';
     if (opId) {
-      var ada = find('Operasi', function (r) { return str(r.opId) === opId; });
+      var ada = store.cariOperasi ? store.cariOperasi(opId) : find('Operasi', function (r) { return str(r.opId) === opId; });
       if (ada) { var lama = json(ada.hasil, null); if (!lama || typeof lama !== 'object') lama = {}; lama.duplikat = true; return lama; }
     }
     var hasil = def.fn(ctx, payload, meta);
@@ -2161,15 +2161,18 @@ function createDocUEngine(store, env) {
     try {
       var def = A[action];
       if (!def) fail('BAD', 'Aksi tidak dikenal: ' + action);
-      var run = function () {
+      var ctx = null, run = function () {
         memo = {};
-        var ctx = def.auth === false ? null : auth(sid, meta || {});
+        ctx = def.auth === false ? null : auth(sid, meta || {});
         if (def.owner && !isOwner(ctx)) fail('FORBIDDEN', 'Fitur ini khusus akun Owner.');
         return jalankan(ctx, action, def, payload || {}, meta || {});
       };
       var data = def.write && store.lock ? store.lock(run) : run();
       if (store.flush) store.flush();
-      return { ok: true, data: data, serverTime: iso(), versi: DOCU_VERSION };
+      var balas = { ok: true, data: data, serverTime: iso(), versi: DOCU_VERSION };
+      /* v1.5.1: setelah menyimpan, data layar terbaru ikut dikirim supaya plugin tidak perlu memanggil server dua kali */
+      if (def.write && ctx && meta && meta.muat) { try { memo = {}; balas.muat = { cabang: str(meta.muat), isi: A.bootstrap.fn(ctx, { cabang: meta.muat }) }; } catch (x) { /* plugin memuat sendiri */ } }
+      return balas;
     } catch (e) {
       if (store.flush) { try { store.flush(); } catch (x) { /* abaikan */ } }
       if (e && e.docuError) return { ok: false, code: e.code, message: e.message, versi: DOCU_VERSION };
@@ -2264,7 +2267,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.5.0';
+const SERVER_MIN = '1.5.1';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -2681,12 +2684,13 @@ class Api {
     let resp;
     try {
       resp = await requestUrl({ url: url, method: 'POST', contentType: 'text/plain;charset=utf-8',
-        body: JSON.stringify({ action: action, payload: payload || {}, sid: sid, device: this.device(), versi: this.p.manifest.version }), throw: false });
+        body: JSON.stringify({ action: action, payload: payload || {}, sid: sid, device: this.device(), versi: this.p.manifest.version, muat: this.p.cabMuat || undefined }), throw: false });
     } catch (e) { throw new DocUError('NETWORK', 'Tidak dapat terhubung ke server (' + (e.message || e) + ').'); }
     if (resp.status >= 400) throw new DocUError(resp.status >= 500 ? 'NETWORK' : 'HTTP', 'Server membalas HTTP ' + resp.status + '. Periksa URL Web App.');
     let r;
     try { r = JSON.parse(resp.text); }
     catch (e) { throw new DocUError('HTTP', 'Balasan server bukan JSON. Pastikan Web App di-deploy dengan akses "Anyone" dan URL berakhiran /exec.'); }
+    if (r && r.ok && r.muat) this.p.muatBaru = { cabang: r.muat.cabang, isi: r.muat.isi, t: Date.now() };
     this.p.versiServer = (r && r.versi) || (r && r.data && r.data.versi && action === 'ping' ? r.data.versi : this.p.versiServer || '1.1.0');
     return r;
   }
@@ -3255,7 +3259,10 @@ class DocUView extends ItemView {
     if (!silent) { this.s.loading = true; this.renderStatus(); }
     try {
       if (this.p.settings.antrean.length && !this.p.settings.demo) { try { await this.p.api.kirimAntrean(); } catch (e) { /* tetap offline */ } }
-      const d = await this.p.api.call('bootstrap', { cabang: this.s.cabang });
+      /* v1.5.1: balasan simpan sudah membawa data layar terbaru, jadi tidak perlu memanggil server lagi */
+      const m = this.p.muatBaru, cab = this.s.cabang; this.p.muatBaru = null; this.p.cabMuat = cab;
+      const d = m && m.cabang === cab && Date.now() - m.t < 4000 ? m.isi : await this.p.api.call('bootstrap', { cabang: cab });
+      if (cab !== this.s.cabang) return; /* cabang sudah diganti saat menunggu */
       this.s.data = d; this.s.err = null; this.s.offline = false;
       if (!this.isOwner()) this.s.cabang = d.cabangAktif;
       if (first || !this.shell) this.render(); else if (!(silent && this.sedangKetik())) this.renderContent(true);

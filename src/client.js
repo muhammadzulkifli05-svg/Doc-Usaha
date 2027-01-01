@@ -83,7 +83,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.5.0';
+const SERVER_MIN = '1.5.1';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -500,12 +500,13 @@ class Api {
     let resp;
     try {
       resp = await requestUrl({ url: url, method: 'POST', contentType: 'text/plain;charset=utf-8',
-        body: JSON.stringify({ action: action, payload: payload || {}, sid: sid, device: this.device(), versi: this.p.manifest.version }), throw: false });
+        body: JSON.stringify({ action: action, payload: payload || {}, sid: sid, device: this.device(), versi: this.p.manifest.version, muat: this.p.cabMuat || undefined }), throw: false });
     } catch (e) { throw new DocUError('NETWORK', 'Tidak dapat terhubung ke server (' + (e.message || e) + ').'); }
     if (resp.status >= 400) throw new DocUError(resp.status >= 500 ? 'NETWORK' : 'HTTP', 'Server membalas HTTP ' + resp.status + '. Periksa URL Web App.');
     let r;
     try { r = JSON.parse(resp.text); }
     catch (e) { throw new DocUError('HTTP', 'Balasan server bukan JSON. Pastikan Web App di-deploy dengan akses "Anyone" dan URL berakhiran /exec.'); }
+    if (r && r.ok && r.muat) this.p.muatBaru = { cabang: r.muat.cabang, isi: r.muat.isi, t: Date.now() };
     this.p.versiServer = (r && r.versi) || (r && r.data && r.data.versi && action === 'ping' ? r.data.versi : this.p.versiServer || '1.1.0');
     return r;
   }
@@ -1074,7 +1075,10 @@ class DocUView extends ItemView {
     if (!silent) { this.s.loading = true; this.renderStatus(); }
     try {
       if (this.p.settings.antrean.length && !this.p.settings.demo) { try { await this.p.api.kirimAntrean(); } catch (e) { /* tetap offline */ } }
-      const d = await this.p.api.call('bootstrap', { cabang: this.s.cabang });
+      /* v1.5.1: balasan simpan sudah membawa data layar terbaru, jadi tidak perlu memanggil server lagi */
+      const m = this.p.muatBaru, cab = this.s.cabang; this.p.muatBaru = null; this.p.cabMuat = cab;
+      const d = m && m.cabang === cab && Date.now() - m.t < 4000 ? m.isi : await this.p.api.call('bootstrap', { cabang: cab });
+      if (cab !== this.s.cabang) return; /* cabang sudah diganti saat menunggu */
       this.s.data = d; this.s.err = null; this.s.offline = false;
       if (!this.isOwner()) this.s.cabang = d.cabangAktif;
       if (first || !this.shell) this.render(); else if (!(silent && this.sedangKetik())) this.renderContent(true);

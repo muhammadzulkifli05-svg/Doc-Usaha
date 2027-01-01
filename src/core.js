@@ -7,7 +7,7 @@
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.5.0';
+var DOCU_VERSION = '1.5.1';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -2133,7 +2133,7 @@ function createDocUEngine(store, env) {
   function jalankan(ctx, action, def, payload, meta) {
     var opId = def.write && payload && payload._opId ? str(payload._opId).slice(0, 64) : '';
     if (opId) {
-      var ada = find('Operasi', function (r) { return str(r.opId) === opId; });
+      var ada = store.cariOperasi ? store.cariOperasi(opId) : find('Operasi', function (r) { return str(r.opId) === opId; });
       if (ada) { var lama = json(ada.hasil, null); if (!lama || typeof lama !== 'object') lama = {}; lama.duplikat = true; return lama; }
     }
     var hasil = def.fn(ctx, payload, meta);
@@ -2152,15 +2152,18 @@ function createDocUEngine(store, env) {
     try {
       var def = A[action];
       if (!def) fail('BAD', 'Aksi tidak dikenal: ' + action);
-      var run = function () {
+      var ctx = null, run = function () {
         memo = {};
-        var ctx = def.auth === false ? null : auth(sid, meta || {});
+        ctx = def.auth === false ? null : auth(sid, meta || {});
         if (def.owner && !isOwner(ctx)) fail('FORBIDDEN', 'Fitur ini khusus akun Owner.');
         return jalankan(ctx, action, def, payload || {}, meta || {});
       };
       var data = def.write && store.lock ? store.lock(run) : run();
       if (store.flush) store.flush();
-      return { ok: true, data: data, serverTime: iso(), versi: DOCU_VERSION };
+      var balas = { ok: true, data: data, serverTime: iso(), versi: DOCU_VERSION };
+      /* v1.5.1: setelah menyimpan, data layar terbaru ikut dikirim supaya plugin tidak perlu memanggil server dua kali */
+      if (def.write && ctx && meta && meta.muat) { try { memo = {}; balas.muat = { cabang: str(meta.muat), isi: A.bootstrap.fn(ctx, { cabang: meta.muat }) }; } catch (x) { /* plugin memuat sendiri */ } }
+      return balas;
     } catch (e) {
       if (store.flush) { try { store.flush(); } catch (x) { /* abaikan */ } }
       if (e && e.docuError) return { ok: false, code: e.code, message: e.message, versi: DOCU_VERSION };

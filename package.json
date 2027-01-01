@@ -1,6 +1,6 @@
 {
   "name": "docusaha-obsidian",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Plugin Obsidian DocUsaha (Doc-U) dengan server Google Sheet",
   "private": true,
   "scripts": {

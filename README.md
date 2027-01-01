@@ -16,6 +16,12 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 |---|---|---|
 | ![](docs/screenshots/31_hp_beranda_admin_kas_kecil.png) | ![](docs/screenshots/32_hp_kasir_foto_bukti_transfer.png) | ![](docs/screenshots/36_hp_scan_ai_periksa.png) |
 
+## Baru di v1.5.1
+- **Lebih cepat saat menyimpan**: server cukup dipanggil sekali (sebelumnya dua kali), karena data layar terbaru ikut dikirim bersama balasan simpan.
+- **Akses Google Sheet jauh lebih sedikit**: setiap tab dibaca sekali jalan, dan semua perubahan ditulis sekaligus. Contoh: mengubah penjualan 8 barang dari 115 akses menjadi 44, memuat layar dari 42 menjadi 15.
+- Tidak ada perubahan tampilan, hitungan, atau isi Sheet.
+- Server **Code.gs v1.5.1 wajib dipasang**.
+
 ## Baru di v1.5.0
 - **PDF di Lihat laporan jadi**: tombol **Unduh PDF** dan **Bagikan PDF**, ukuran A4, dibuat langsung di perangkat tanpa internet. Di HP, Unduh PDF menyimpan ke folder `DocUsaha/Laporan PDF` di vault.
 - **Lewat transfer** sekarang ada totalnya, dan **Kredit dibayar** menampilkan jumlah yang dibayar, tunai atau transfer, sisa atau lunas, dan totalnya. Berlaku di layar, PDF, Cetak, Kirim WA, dan Salin.
@@ -252,18 +258,18 @@ Di HP tampilan otomatis berubah ke tata letak ponsel: header hijau dengan jam, k
 **Cara A — lewat terminal (rilis dibuat otomatis):**
 
 ```bash
-cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.5.0)
+cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.5.1)
 git remote add origin https://github.com/NAMA-AKUN/docusaha-obsidian.git
 git push -u origin main
-git push origin 1.5.0         # memicu GitHub Actions → GitHub Release otomatis
+git push origin 1.5.1         # memicu GitHub Actions → GitHub Release otomatis
 ```
 
 **Cara B — lewat situs GitHub (tanpa terminal):**
 1. github.com → **New repository** → nama `docusaha-obsidian` → *Create repository*.
 2. **uploading an existing file** → seret semua isi folder repo ini (kecuali folder `.git`) → *Commit changes*.
-3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.5.0` → *Create new tag*.
-4. Judul `DocUsaha 1.5.0`, tempel isi `RELEASE-NOTES-1.5.0.md`.
-5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.5.0.zip` → **Publish release**.
+3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.5.1` → *Create new tag*.
+4. Judul `DocUsaha 1.5.1`, tempel isi `RELEASE-NOTES-1.5.1.md`.
+5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.5.1.zip` → **Publish release**.
 
 Aturan Obsidian/BRAT: tag rilis **harus sama persis** dengan `version` di `manifest.json` (tanpa awalan `v`), dan `main.js`, `manifest.json`, `styles.css` harus dilampirkan sebagai file terpisah di rilis.
 

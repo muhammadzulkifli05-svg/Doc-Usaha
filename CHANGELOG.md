@@ -1,5 +1,11 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.5.1 — 1 Januari 2027
+- **Lebih cepat saat menyimpan**: server cukup dipanggil sekali (sebelumnya dua kali), karena data layar terbaru ikut dikirim bersama balasan simpan.
+- **Akses Google Sheet jauh lebih sedikit**: setiap tab dibaca sekali jalan, dan semua perubahan ditulis sekaligus. Contoh: mengubah penjualan 8 barang dari 115 akses menjadi 44, memuat layar dari 42 menjadi 15.
+- Tidak ada perubahan tampilan, hitungan, atau isi Sheet.
+- Server **Code.gs v1.5.1 wajib dipasang**.
+
 ## 1.5.0 — 1 Januari 2027
 - **PDF di Lihat laporan jadi**: tombol **Unduh PDF** dan **Bagikan PDF**, ukuran A4, dibuat langsung di perangkat tanpa internet. Di HP, Unduh PDF menyimpan ke folder `DocUsaha/Laporan PDF` di vault.
 - **Lewat transfer** sekarang ada totalnya, dan **Kredit dibayar** menampilkan jumlah yang dibayar, tunai atau transfer, sisa atau lunas, dan totalnya. Berlaku di layar, PDF, Cetak, Kirim WA, dan Salin.

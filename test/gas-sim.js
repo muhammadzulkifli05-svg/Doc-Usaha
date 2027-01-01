@@ -15,14 +15,16 @@ Sheet.prototype = {
   getRange(r, c, nr, nc) { const sh = this; nr = nr || 1; nc = nc || 1; return {
     getValues() { const o = []; for (let i = 0; i < nr; i++) { const row = []; for (let j = 0; j < nc; j++) row.push(sh.cell(r + i, c + j)); o.push(row); } return o; },
     getDisplayValues() { return this.getValues().map((rw) => rw.map((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v)))); },
-    setValues(v) { v.forEach((rw, i) => rw.forEach((x, j) => sh.put(r + i, c + j, x))); return this; },
+    setValues(v) { if (sh.name.indexOf('DU_') === 0 && r + nr - 1 > sh.getMaxRows()) throw new Error('di luar batas baris ' + sh.name); if (v.length !== nr || v[0].length !== nc) throw new Error('ukuran tidak cocok'); v.forEach((rw, i) => rw.forEach((x, j) => sh.put(r + i, c + j, x))); return this; },
     getValue() { return sh.cell(r, c); }, setValue(v) { sh.put(r, c, v); return this; },
     getFormula() { return sh.formulas[r + ':' + c] || ''; },
     clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) sh.put(r + i, c + j, ''); return this; },
     setFontWeight() { return this; }, setFontColor() { return this; }, setBackground() { return this; }
   }; },
   appendRow(v) { const r = this.getLastRow() + 1; v.forEach((x, j) => this.put(r, j + 1, x)); },
-  setFrozenRows() {}
+  setFrozenRows() {},
+  maks: 12, getMaxRows() { return Math.max(this.maks, this.getLastRow()); }, insertRowsAfter(r, n) { this.maks = this.getMaxRows() + n; },
+  getDataRange() { return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
 };
 const sheets = {};
 const ss = { getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = new Sheet(n)), getId: () => 'SIM', getUrl: () => 'https://docs.google.com/spreadsheets/d/SIM' };
@@ -65,7 +67,7 @@ const msg = sb.setup();
 cek(/KUNCI SETUP/.test(msg) && sheets.DU_Operasi && sheets.DU_Sesi.data[0].indexOf('kunciHash') >= 0, 'setup membuat tab DU_ (termasuk DU_Operasi & kolom baru)');
 const key = props.DOCU_SETUP_KEY;
 const st = post({ action: 'setupOwner', payload: { username: 'owner', password: 'rahasia1', setupKey: key } });
-cek(st.ok && st.versi === '1.5.0', 'buat Owner lewat doPost, balasan membawa versi 1.5.0', st.message);
+cek(st.ok && st.versi === '1.5.1', 'buat Owner lewat doPost, balasan membawa versi 1.5.1', st.message);
 const tok = Object.fromEntries(st.data.tokens.map((t) => [t.scope, t.token]));
 const dev = { id: 'D1', nama: 'Laptop', platform: 'Mac', k: 'kunci-laptop-123' };
 const lg = post({ action: 'login', payload: { username: 'owner', password: 'rahasia1', token: tok.OWNER }, device: dev, versi: '1.2.0' });
@@ -118,6 +120,13 @@ cek(by.ok && by.data.piutang.status === 'Lunas', 'kredit lama dibayar penuh = lu
 const sl = H2('simpanLaporan', { cabang: 'Berau', tanggal: '2026-11-22', fisik: 2117000 });
 cek(sl.ok && H2('laporanHarian', { cabang: 'Berau', tanggal: '2026-11-22' }).data.status === 'Tersimpan' && sheets.DU_Laporan.getLastRow() === 2, 'laporan tersimpan di tab DU_Laporan', sl.message);
 cek(H2('laporanHarian', { cabang: 'Berau', tanggal: '2026-11-23' }).data.kas.awal === 2117000, 'saldo 23-11 melanjutkan 22-11');
+// v1.5.1: balasan simpan membawa data layar yang sama persis dengan bootstrap, dan akses Sheet tetap hemat
+const mt = (action, payload) => post({ action, payload, sid: lg2.data.sid, device: dev, versi: '1.2.0', muat: 'Berau' }), boot = () => JSON.stringify(H2('bootstrap', { cabang: 'Berau' }).data);
+[['uangMasuk', { cabang: 'Berau', nominal: 5000, keterangan: 'uji', sumber: 'Kas Laci' }], ['barangMasuk', { cabang: 'Berau', sku: 'NEW', qty: 4, bayar: 'Belum Dibayar' }], ['laporanTx', { cabang: 'Berau', tanggal: '2026-12-09', jenis: 'penjualan', _opId: 'MT1', data: { nama: 'Toko Muat', metode: 'Kredit', items: [{ sku: '75TS1', qty: 2, harga: 130000 }, { sku: 'NEW', qty: 3, harga: 90000 }] } }]]
+  .forEach((x) => { const r = mt(x[0], x[1]); cek(r.ok && r.muat && r.muat.cabang === 'Berau' && JSON.stringify(r.muat.isi) === boot(), 'v1.5.1: data layar setelah ' + x[0] + ' = bootstrap', r.message); });
+cek(!mt('bootstrap', { cabang: 'Berau' }).muat && !mt('uangMasuk', { cabang: 'Berau', nominal: -1 }).muat, 'v1.5.1: hanya dikirim setelah berhasil menyimpan');
+const setSebelum = JSON.stringify(sheets.DU_Operasi.data), dup = mt('laporanTx', { cabang: 'Berau', tanggal: '2026-12-09', jenis: 'penjualan', _opId: 'MT1', data: {} });
+cek(dup.ok && dup.data.duplikat && JSON.stringify(sheets.DU_Operasi.data) === setSebelum, 'v1.5.1: kode transaksi yang sama tetap tidak dobel');
 // batas login
 let m = '';
 for (let i = 0; i < 5; i++) m = post({ action: 'login', payload: { username: 'owner', password: 'x', token: tok.OWNER } }).message;
@@ -132,6 +141,6 @@ nowMs += 45 * 86400000;
 const bersih = sb.bersihkanSesi();
 cek(Array.isArray(bersih) && bersih.some((x) => /Sesi/.test(x)) && bersih.some((x) => /Operasi/.test(x)), 'bersihkanSesi membersihkan sesi lama & kode anti-dobel lama', bersih);
 cek(sheets.DU_Transaksi.getLastRow() > 3, 'transaksi tidak ikut dihapus');
-cek(JSON.parse(sb.doGet().t).data.versi === '1.5.0', 'doGet (cek server) = versi 1.5.0');
+cek(JSON.parse(sb.doGet().t).data.versi === '1.5.1', 'doGet (cek server) = versi 1.5.1');
 console.log('\n' + pass + ' lolos, ' + failN + ' gagal');
 if (failN) process.exitCode = 1;
