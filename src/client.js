@@ -83,7 +83,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.4.3';
+const SERVER_MIN = '1.5.0';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -150,6 +150,52 @@ function cetakLaporan(html, judul) {
   const f = document.createElement('iframe'); f.setAttribute('style', 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'); document.body.appendChild(f);
   const d = f.contentWindow.document; d.open(); d.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><title>' + esc(judul) + '</title><style>' + css + '</style></head><body>' + html + '</body></html>'); d.close();
   setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { new Notice('Dialog cetak tidak tersedia di perangkat ini. Pakai Kirim WA atau Salin.', 7000); } setTimeout(() => f.remove(), 60000); }, 350);
+}
+/* ---------- v1.5.0: PDF laporan jadi, dibuat langsung di perangkat (tanpa internet & tanpa pustaka luar) ---------- */
+const PDF_W = [[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584],
+  [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584]];
+const PDF_GANTI = { '\u2013': '-', '\u2014': '-', '\u2212': '-', '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"', '\u2022': '-', '\u2026': '...', '\u00A0': ' ' };
+function pdfTeks(s) { return Array.from(String(s === undefined || s === null ? '' : s)).map((c) => PDF_GANTI[c] || (c.charCodeAt(0) < 32 ? ' ' : c.length > 1 || c.charCodeAt(0) > 255 ? '' : c)).join('').replace(/ {2,}/g, ' ').trim(); }
+function pdfLebar(s, pt, tebal) { let n = 0; for (const c of s) n += PDF_W[tebal ? 1 : 0][c.charCodeAt(0) - 32] || 556; return n * pt / 1000; }
+function pdfBungkus(s, pt, tebal, maks) {
+  const out = []; let b = '';
+  pdfTeks(s).split(' ').forEach((k) => {
+    while (pdfLebar(k, pt, tebal) > maks) { let i = k.length - 1; while (i > 1 && pdfLebar(k.slice(0, i), pt, tebal) > maks) i--; if (b) { out.push(b); b = ''; } out.push(k.slice(0, i)); k = k.slice(i); }
+    const t = b ? b + ' ' + k : k; if (pdfLebar(t, pt, tebal) > maks) { out.push(b); b = k; } else b = t;
+  });
+  if (b || !out.length) out.push(b); return out;
+}
+/* x: { judul, sub, stok: [[nama, hitungan, sisa]], keluar, bag: [[judul, [[teks, nilai, gaya]]]] } -> ArrayBuffer (A4) */
+function buatPdf(x) {
+  const H = 842, M = 42, BAWAH = 54, KOL = [[M, 236], [M + 236 + 28, 247]], hal = [], warna = { hitam: '0.06 0.09 0.16', abu: '0.28 0.33 0.41', hijau: '0.09 0.40 0.20' };
+  const halaman = (i) => { while (hal.length <= i) hal.push([]); return hal[i]; };
+  const tulis = (i, px, y, s, pt, tebal, w) => { if (s) halaman(i).push('BT /F' + (tebal ? 2 : 1) + ' ' + pt + ' Tf ' + warna[w || 'hitam'] + ' rg ' + px.toFixed(2) + ' ' + y.toFixed(2) + ' Td (' + s.replace(/([\\()])/g, '\\$1') + ') Tj ET'); };
+  const kanan = (i, tepi, y, s, pt, tebal, w) => tulis(i, tepi - pdfLebar(s, pt, tebal), y, s, pt, tebal, w);
+  const garis = (i, a, b, y, g) => halaman(i).push((g || '0.90 0.91 0.93') + ' RG 0.6 w ' + a.toFixed(2) + ' ' + y.toFixed(2) + ' m ' + b.toFixed(2) + ' ' + y.toFixed(2) + ' l S');
+  tulis(0, M, H - 58, pdfTeks(x.judul), 19, true); tulis(0, M, H - 75, pdfTeks(x.sub), 10, false, 'abu');
+  const kolom = (k) => { const c = { i: 0, y: H - 108, a: KOL[k][0], b: KOL[k][0] + KOL[k][1] }; c.muat = (t) => { if (c.y - t < BAWAH) { c.i++; c.y = H - 54; halaman(c.i); } }; return c; };
+  const L = kolom(0); tulis(L.i, L.a, L.y, 'Stok barang', 12, true); L.y -= 20;
+  x.stok.forEach((s) => { L.muat(12); tulis(L.i, L.a, L.y, pdfTeks(s[0]), 10.5, true); kanan(L.i, L.a + 166, L.y, pdfTeks(s[1]), 10, false, 'abu'); kanan(L.i, L.b, L.y, pdfTeks(s[2]), 10.5, true); garis(L.i, L.a, L.b, L.y - 6.5); L.y -= 20; });
+  L.muat(12); tulis(L.i, L.a, L.y, 'Total keluar ' + x.keluar, 10.5, true);
+  const R = kolom(1);
+  x.bag.forEach((q, n) => {
+    if (n) R.y -= 12; R.muat(40); tulis(R.i, R.a, R.y, pdfTeks(q[0]), 12, true); R.y -= 18;
+    q[1].forEach((r) => {
+      const akhir = r[2] === 'akhir', tb = akhir || r[2] === 'tebal' || r[2] === 'hijau', w = r[2] === 'hijau' ? 'hijau' : 'hitam', pt = akhir ? 13 : 10;
+      const nilai = pdfBungkus(typeof r[1] === 'number' ? angkaMin(r[1]) : r[1], pt, tb, 150), ln = Math.max.apply(null, nilai.map((v) => pdfLebar(v, pt, tb))), isi = pdfBungkus(r[0], pt, tb, R.b - R.a - ln - 12), baris = Math.max(isi.length, nilai.length);
+      R.muat((baris - 1) * 13 + (akhir ? 12 : 4)); if (akhir) { garis(R.i, R.a, R.b, R.y + 7, '0.58 0.64 0.72'); R.y -= 8; }
+      for (let j = 0; j < baris; j++) { tulis(R.i, R.a, R.y - j * 13, isi[j], pt, tb, w); if (nilai[j]) kanan(R.i, R.b, R.y - j * 13, nilai[j], pt, tb, w); }
+      R.y -= (baris - 1) * 13 + 17;
+    });
+  });
+  hal.forEach((_, i) => { tulis(i, M, 30, 'DocUsaha', 8.5, false, 'abu'); kanan(i, 595 - M, 30, 'Halaman ' + (i + 1) + ' dari ' + hal.length, 8.5, false, 'abu'); if (i) tulis(i, M, H - 30, pdfTeks(x.judul) + ', lanjutan', 8.5, false, 'abu'); });
+  const obj = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [' + hal.map((_, i) => (6 + i * 2) + ' 0 R').join(' ') + '] /Count ' + hal.length + ' >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+    '<< /Title (' + pdfTeks(x.judul).replace(/([\\()])/g, '\\$1') + ') /Producer (DocUsaha) >>'];
+  hal.forEach((h, i) => { const s = h.join('\n'); obj.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (7 + i * 2) + ' 0 R >>', '<< /Length ' + s.length + ' >>\nstream\n' + s + '\nendstream'); });
+  let o = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const pos = obj.map((v, i) => { const p = o.length; o += (i + 1) + ' 0 obj\n' + v + '\nendobj\n'; return p; }), xr = o.length;
+  o += 'xref\n0 ' + (obj.length + 1) + '\n0000000000 65535 f \n' + pos.map((p) => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size ' + (obj.length + 1) + ' /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + xr + '\n%%EOF\n';
+  const u = new Uint8Array(o.length); for (let i = 0; i < o.length; i++) u[i] = o.charCodeAt(i); return u.buffer;
 }
 function angkaMin(n) { return (n < 0 ? '-' : '') + angka(Math.abs(n)); }
 function tglPendek(s) { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '-' + p[1] : '-'; }
@@ -1654,7 +1700,7 @@ class DocUView extends ItemView {
     const alerts = [];
     if (sm.stokHabis + sm.stokMenipis) alerts.push(['triangle-alert', sm.stokHabis + ' barang habis & ' + sm.stokMenipis + ' menipis', () => this.chip('menipis'), 'is-warn']);
     if (this.isOwner() && d.laporan) d.laporan.mintaUbah.forEach((t) => alerts.push(['file-text', 'Admin minta mengubah laporan ' + fmtYmd(t), () => this.bukaLaporan(t), 'is-warn']));
-    if (this.isOwner() && d.barangLaporan) DOCU_CABANG_BARANG.filter((x) => !d.barangLaporan[x] && [x, 'SEMUA'].indexOf(this.s.cabang) >= 0).forEach((x) => alerts.push(['package', 'Pilihan 13 barang baru untuk ' + x + ' belum dipakai', () => { this.s.lapCabang = x; this.go('daftarbarang'); }, 'is-info']));
+    if (this.isOwner() && d.barangLaporan) DOCU_CABANG_BARANG.filter((x) => !d.barangLaporan[x] && [x, 'SEMUA'].indexOf(this.s.cabang) >= 0).forEach((x) => alerts.push(['package', 'Pilihan ' + DOCU_DAFTAR_BARANG[x].length + ' barang laporan untuk ' + x + ' belum dipakai', () => { this.s.lapCabang = x; this.go('daftarbarang'); }, 'is-info']));
     if (sm.piutangJatuhTempo) alerts.push(['credit-card', sm.piutangJatuhTempo + ' cicilan kredit sudah waktunya ditagih', () => this.chip('jatuhtempo'), 'is-info']);
     if (sm.kasbonMenunggu && this.isOwner()) alerts.push(['hand-coins', sm.kasbonMenunggu + ' pengajuan kasbon menunggu persetujuan', () => this.go('kasbon', { kasbonTab: 'kasbon' }), 'is-info']);
     if (sm.mintaHapus && this.isOwner()) alerts.push(['trash-2', sm.mintaHapus + ' permintaan hapus transaksi', () => this.go('riwayat'), 'is-warn']);
@@ -2399,6 +2445,7 @@ class DocUView extends ItemView {
     new Notice(hapus ? 'Catatan dihapus' : 'Tersimpan'); this.tutupIsian(); this.refresh(false, true);
   }
 
+  async jalankanPdf(b, fn) { b.disabled = true; try { await fn(); } catch (e) { console.error(e); new Notice('PDF gagal dibuat: ' + (e.message || e), 7000); } b.disabled = false; }
   /* ---------- laporan jadi: dilihat, dicetak, atau dikirim ---------- */
   laporanJadi(d) {
     const tx = (j) => d.transaksi.filter((t) => t.jenis === j), k = d.kas, isi = (t) => (t.detail.lines || []).map((l) => l.nama + ' ' + l.qty).join(', '), nama = (t) => (t.ref && t.ref !== 'Pelanggan Umum' ? t.ref + ': ' : '');
@@ -2407,9 +2454,9 @@ class DocUView extends ItemView {
     d.transaksi.filter((t) => ['PENGELUARAN', 'KASBON', 'TRANSFER_KAS', 'UANG_MASUK', 'UANG_KELUAR', 'GAJI', 'DP_PESANAN', 'REFUND_DP', 'OPNAME_KAS'].indexOf(t.jenis) >= 0 && (t.metode === 'Kas Laci' || t.jenis === 'TRANSFER_KAS')).forEach((t) => { const b = this.barisLap(t); if (b[2]) kas.push([b[0], b[2]]); });
     const rinci = kas.reduce((a, x) => a + x[1], 0); if (rinci !== k.akhir) kas.push(['Lain-lain', k.akhir - rinci]); kas.push(['Saldo akhir', k.akhir, 'akhir']);
     if (d.laporan) kas.push(d.laporan.selisih ? ['Uang di laci', angka(d.laporan.kasFisik) + ' (' + (d.laporan.selisih < 0 ? 'kurang ' : 'lebih ') + angka(Math.abs(d.laporan.selisih)) + ')', 'tebal'] : ['Uang di laci', 'Cocok', 'hijau']); if (d.laporan && d.laporan.selisih) kas.push(['Alasan', d.laporan.alasan]);
-    const trf = tx('PENJUALAN').filter((t) => ['Transfer', 'QRIS'].indexOf(t.metode) >= 0).map((t) => [nama(t) + isi(t), t.nominal]).concat(tx('CICILAN').filter((t) => t.metode !== 'Kas Laci').map((t) => [t.ref + ', bayar kredit', t.nominal]), tx('UANG_MASUK').filter((t) => t.metode !== 'Kas Laci').map((t) => [t.deskripsi, t.nominal]));
+    const trf = tx('PENJUALAN').filter((t) => ['Transfer', 'QRIS'].indexOf(t.metode) >= 0).map((t) => [nama(t) + isi(t), t.nominal]).concat(tx('CICILAN').filter((t) => t.metode !== 'Kas Laci').map((t) => [t.ref + ', bayar kredit', t.nominal]), tx('UANG_MASUK').concat(tx('DP_PESANAN')).filter((t) => t.metode !== 'Kas Laci').map((t) => [t.deskripsi, t.nominal])); if (trf.length) trf.push(['Total lewat transfer', trf.reduce((a, x) => a + x[1], 0), 'tebal']);
     const kr = tx('PENJUALAN').filter((t) => t.metode === 'Kredit').map((t) => [nama(t) + isi(t), t.nominal]); if (kr.length > 1) kr.push(['Total', d.kreditBaru, 'tebal']);
-    const lns = tx('CICILAN').map((t) => { const s = d.piutang.find((x) => x.id === t.detail.piutangId); return [t.ref + (t.detail.tanggalKredit ? ', kredit ' + tglPendek(t.detail.tanggalKredit) : ''), s ? 'Sisa ' + angka(s.sisa) : 'Lunas', s ? '' : 'hijau']; });
+    const lns = tx('CICILAN').map((t) => { const s = d.piutang.find((x) => x.id === t.detail.piutangId); return [t.ref + (t.detail.tanggalKredit ? ', kredit ' + tglPendek(t.detail.tanggalKredit) : '') + ', ' + (t.metode === 'Kas Laci' ? 'tunai' : 'transfer') + (s ? ', sisa ' + angka(s.sisa) : ', lunas'), t.nominal, s ? '' : 'hijau']; }); if (lns.length) lns.push(['Total kredit dibayar', lns.reduce((a, x) => a + x[1], 0), 'tebal']);
     const stok = d.stok.map((s) => { const a = s.awal + s.masuk; return [s.nama, (s.masuk ? s.awal + '+' + s.masuk : a) + (s.keluar ? '-' + s.keluar : ''), s.sisa ? String(s.sisa) : 'habis', s.masuk || s.keluar]; });
     const bag = [['Kas laci', kas], ['Lewat transfer', trf], ['Kredit baru', kr], ['Kredit dibayar', lns]].filter((x) => x[1].length), f = (y) => (typeof y === 'number' ? angkaMin(y) : y), judul = 'Laporan ' + d.cabang + ', ' + tglAngka(d.tanggal), sub = tglPanjang(d.tanggal).split(',')[0] + ', dibuat otomatis oleh DocUsaha' + (d.status === 'Tersimpan' ? '' : ' (belum disimpan)');
     const T = ['*' + judul + '*', '', '*Stok barang*']; stok.forEach((s) => T.push(s[0] + ': ' + (s[3] ? s[1] + ' = ' : '') + s[2])); T.push('Total keluar ' + d.keluar); bag.forEach((g) => { T.push('', '*' + g[0] + '*'); g[1].forEach((x) => T.push(x[0] + ': ' + f(x[1]))); }); const teks = T.join('\n');
@@ -2419,7 +2466,7 @@ class DocUView extends ItemView {
       m.modalEl.addClass('docu-modal', 'dz-jadi'); m.titleEl.setText(judul); const w = m.contentEl; w.createDiv({ cls: 'dz-redup', text: sub }); const g = w.createDiv({ cls: 'dz-jadi-g' }), a = g.createDiv(), b = g.createDiv();
       a.createDiv({ cls: 'dz-h2', text: 'Stok barang' }); stok.forEach((s) => { const r = a.createDiv({ cls: 'dz-jadi-s' }); r.createSpan({ cls: 'dz-tebal', text: s[0] }); r.createSpan({ cls: 'dz-redup', text: s[3] ? String(s[1]) : '' }); r.createSpan({ cls: 'dz-tebal', text: s[2] }); }); a.createDiv({ cls: 'dz-tebal dz-jarak', text: 'Total keluar ' + d.keluar });
       bag.forEach((q) => { const p = b.createDiv({ cls: 'dz-jadi-b' }); p.createDiv({ cls: 'dz-h2', text: q[0] }); q[1].forEach((x) => v.baris2(p, x[0], typeof x[1] === 'number' ? v.nn(x[1]) : x[1], 'is-polos' + (x[2] ? ' is-' + x[2] : ''))); });
-      const k2 = m.contentEl.createDiv({ cls: 'dz-kelompok dz-jarak' }); v.tmb(k2, 'Cetak', 'is-utama', () => cetakLaporan(html, judul)); v.tmb(k2, 'Kirim WA', 'is-biasa', () => bukaWA('', teks)); v.tmb(k2, 'Salin', 'is-biasa', () => salin(teks.replace(/\*/g, '')));
+      const k2 = m.contentEl.createDiv({ cls: 'dz-kelompok dz-jarak' }); const namaPdf = judul.replace(',', '') + '.pdf', pdf = () => buatPdf({ judul: judul, sub: sub, stok: stok.map((s) => [s[0], s[3] ? String(s[1]) : '', s[2]]), keluar: d.keluar, bag: bag }); v.tmb(k2, 'Unduh PDF', 'is-utama', (b) => v.jalankanPdf(b, () => v.p.unduhPdf(namaPdf, pdf()))); v.tmb(k2, 'Bagikan PDF', 'is-biasa', (b) => v.jalankanPdf(b, () => v.p.bagikanPdf(namaPdf, pdf()))); v.tmb(k2, 'Cetak', 'is-biasa', () => cetakLaporan(html, judul)); v.tmb(k2, 'Kirim WA', 'is-biasa', () => bukaWA('', teks)); v.tmb(k2, 'Salin', 'is-biasa', () => salin(teks.replace(/\*/g, '')));
     }; m.open();
   }
 
@@ -2487,7 +2534,7 @@ class DocUView extends ItemView {
     this.appBar(c, 'Daftar barang ' + cab, null, pakai ? 'Nama barang mengikuti laporan, semua huruf kapital.' : 'Barang di Cabang ' + cab + '.');
     const body = c.createDiv({ cls: 'dz-isi' });
     if (own && !pakai && DOCU_CABANG_BARANG.indexOf(cab) >= 0) {
-      const q = body.createDiv({ cls: 'dz-pesan is-kuning' }); q.createDiv({ cls: 'docu-grow', text: 'Pakai pilihan barang laporan di ' + cab + ': ' + DOCU_BARANG_BERAU.map((x) => x[1]).join(', ') + '. Barang lama yang stoknya 0 dan belum pernah dipakai disembunyikan.' });
+      const q = body.createDiv({ cls: 'dz-pesan is-kuning' }); q.createDiv({ cls: 'docu-grow', text: 'Pakai pilihan barang laporan di ' + cab + ': ' + DOCU_DAFTAR_BARANG[cab].map((x) => x[1]).join(', ') + '. Barang lama yang stoknya 0 dan belum pernah dipakai disembunyikan.' });
       this.tmb(q, 'Pakai daftar ini', 'is-utama', async (bt) => { bt.disabled = true; try { await this.p.api.call('pakaiBarangLaporan', { cabang: cab }); this.s.awalX = null; new Notice('Pilihan barang ' + cab + ' sudah diganti'); await this.refresh(false, true); this.renderContent(true); } catch (e) { new Notice(e.message, 7000); bt.disabled = false; } });
     }
     const g = body.createDiv({ cls: 'dz-kolom is-barang' }), k = this.kartu(g), t = k.createDiv({ cls: 'dz-gulir-x' }).createEl('table', { cls: 'dz-tabel is-barang' }), h = t.createEl('thead').createEl('tr'); ['Barang', 'Kelompok', 'Harga grosir', 'Harga eceran', 'Stok'].forEach((x) => h.createEl('th', { text: x }));
@@ -3954,6 +4001,35 @@ class DocUsahaPlugin extends Plugin {
     new Notice('File Excel (CSV) disimpan: ' + path, 7000);
     if (!Platform.isMobile && this.app.openWithDefaultApp) { try { this.app.openWithDefaultApp(path); } catch (e) { /* abaikan */ } }
     return path;
+  }
+  /* v1.5.0: PDF laporan. Laptop: lewat unduhan biasa. HP: disimpan di vault, lalu dibagikan lewat menu Bagikan */
+  async simpanPdf(nama, buf) {
+    const dir = normalizePath(this.settings.folderEkspor + '/Laporan PDF'); await this.ensureFolder(dir);
+    const path = normalizePath(dir + '/' + nama.replace(/[\\/:*?"<>|]/g, '-')), f = this.app.vault.getAbstractFileByPath(path);
+    if (f instanceof TFile) await this.app.vault.modifyBinary(f, buf); else if (await this.app.vault.adapter.exists(path)) await this.app.vault.adapter.writeBinary(path, buf); else await this.app.vault.createBinary(path, buf);
+    return path;
+  }
+  async unduhPdf(nama, buf) {
+    if (Platform.isMobile) { const path = await this.simpanPdf(nama, buf); new Notice('PDF tersimpan di vault: ' + path + '. Untuk memindahkannya ke folder HP, tekan Bagikan PDF.', 9000); return path; }
+    const url = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' })), a = document.createElement('a'); a.href = url; a.download = nama; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return '';
+  }
+  async bagikanPdf(nama, buf) {
+    /* menu Bagikan harus dibuka langsung dari ketukan, jadi dicoba sebelum menyimpan file */
+    try {
+      const f = new File([buf], nama, { type: 'application/pdf' });
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: nama.replace(/\.pdf$/, '') }); return 'bagikan'; }
+    } catch (e) { if (e && e.name === 'AbortError') return 'batal'; }
+    const path = await this.simpanPdf(nama, buf);
+    if (!Platform.isMobile) {
+      try {
+        const el = window.require && window.require('electron'), rm = el && el.remote, penuh = this.app.vault.adapter.getFullPath(path);
+        if (rm && rm.process && rm.process.platform === 'darwin' && rm.ShareMenu) { new rm.ShareMenu({ filePaths: [penuh] }).popup({ window: rm.getCurrentWindow() }); return 'menu'; }
+        const sh = (rm && rm.shell) || (el && el.shell); if (sh && sh.showItemInFolder) { sh.showItemInFolder(penuh); new Notice('Foldernya dibuka. Seret file PDF-nya ke WhatsApp atau email.', 8000); return 'folder'; }
+      } catch (e) { console.error(e); }
+    }
+    if (this.app.openWithDefaultApp) { try { await this.app.openWithDefaultApp(path); new Notice('PDF dibuka. Bagikan dari aplikasi PDF-nya.', 7000); return 'buka'; } catch (e) { /* lanjut */ } }
+    new Notice('PDF tersimpan di vault: ' + path, 9000); return path;
   }
   async simpanFoto(img) {
     const dir = normalizePath(this.settings.folderEkspor + '/Foto Nota'); await this.ensureFolder(dir);

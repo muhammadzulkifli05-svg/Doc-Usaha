@@ -31,8 +31,8 @@ db.Barang.find((b) => b.cabang === 'Tarakan' && b.sku === 'AG150').stok = 7; db.
 cek(!A('pakaiBarangLaporan', { cabang: 'Tarakan' }).ok && !O('pakaiBarangLaporan', { cabang: 'Samarinda' }).ok, 'daftar barang: hanya Owner, hanya Berau & Tarakan');
 D(O('pakaiBarangLaporan', { cabang: 'Tarakan' })); D(O('pakaiBarangLaporan', { cabang: 'Tarakan' }));
 const bt0 = D(O('bootstrap', { cabang: 'Tarakan' })).barang;
-cek(bt0.map((b) => b.nama).join() === '75T,75P,35 STD,NEW,30K,TGG,WW,120,2 CM,3 CM,5 CM,8 CM,25 CM,' + db.Barang.find((b) => b.cabang === 'Tarakan' && b.sku === 'AG150').nama, 'Tarakan memakai 13 barang; barang lama yang masih ada stoknya tetap tampil', bt0.map((b) => b.nama));
-cek(bt0[0].hargaEceran === 151000 && bt0[2].hargaEceran === 0, 'harga Tarakan tidak diisi dari Berau');
+cek(bt0.map((b) => b.nama).join() === '150,120,75T,75P,75CPR,50NW,50S1,35S1,35S2,50CPR,30K,10KG,TGG (5KG),5KG PROFIL,WWN,TTP,1 CM,2 CM,3 CM,4 CM,5 CM,7 CM,8 CM,10 CM,50 CM', 'v1.5: Tarakan memakai 25 barangnya sendiri', bt0.map((b) => b.nama));
+cek(bt0[2].hargaEceran === 151000 && bt0[2].hargaGrosir === 123000 && bt0[0].stok === 7 && bt0[0].hargaEceran === 0, 'harga dan stok Tarakan yang sudah diisi tidak ditimpa');
 cek(JSON.stringify(db.Barang.filter((b) => b.cabang === 'Berau')) === hb && D(O('bootstrap', { cabang: 'Samarinda' })).barang.length === 25 && D(O('bootstrap', { cabang: 'Palu' })).barang.length === 25, 'Berau, Samarinda, Palu tidak berubah');
 D(O('saveKaryawan', { nama: 'Lukman', skema: 'Bulanan', gajiPokok: 0 }));
 const lukman = db.Karyawan[0].id;
@@ -162,6 +162,41 @@ cek(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas.akhir === 1317000 && si
   cek(u.status === 'Dicicil' && u.terbayar === 258000 && u.sisa === 2322000 && u.riwayat.length === 1, 'sudah lunas dengan angka salah: jumlah dibetulkan, pembayaran tetap', u);
   cek(!ub({ total: 200000 }).ok && !ub({ nama: 'Lain' }).ok && !ub({ tanggal: Y('02-11') }).ok, 'setelah ada pembayaran: nama & tanggal dikunci, jumlah tidak boleh di bawah yang dibayar');
   u = D(ub({ total: 258000 })).piutang; cek(u.status === 'Lunas' && u.sisa === 0, 'jumlah sama dengan yang dibayar = lunas');
+}
+
+/* ---- v1.5.0: Tarakan yang terlanjur memakai daftar 13 barang Berau, lalu laporan 26-11 ---- */
+{
+  const T = (a, p) => O(a, Object.assign({ cabang: 'Tarakan' }, p)), tr = () => db.Barang.filter((b) => b.cabang === 'Tarakan');
+  const c = db.Pengaturan.find((x) => x.kunci === 'barangLaporan'), n = JSON.parse(c.nilai); n.Tarakan = true; c.nilai = JSON.stringify(n);
+  tr().forEach((b) => { b.stok = 0; if (['AG150', '75CPR', '50NW', '50S1', '35S1', '35S2'].indexOf(b.sku) >= 0) b.nonaktif = 'Ya'; });
+  [['35STD', '35 STD'], ['NEW', 'NEW'], ['LBR25CM', '25 CM']].forEach((x) => { if (!tr().some((b) => b.sku === x[0])) db.Barang.push({ sku: x[0], cabang: 'Tarakan', nama: x[1], kategori: 'Gabus', stok: 0, nonaktif: '' }); });
+  cek(D(T('bootstrap')).barangLaporan.Tarakan === false && D(T('bootstrap')).barangLaporan.Berau === true, 'daftar lama Tarakan ditawarkan untuk diganti, Berau tidak');
+  const aw = { AG150: 4, AG120: 21, '75TS1': 424, '75PS1': 1010, '75CPR': 14, '50NW': 970, '50S1': 109, '35S1': 298, '35S2': 679, '50CPR': 2, '30K': 762, '10KPROFIL': 49, TANGGUNG: 247, '5KGPROFIL': 97, WAWAN: 20, TUTUPAG75: 24, LBR1CM: 8, LBR2CM: 6, LBR3CM: 5, LBR4CM: 4, LBR5CM: 6, LBR7CM: 1, LBR8CM: 2, LBR10CM: 1, LBR50CM: 0 };
+  cek(D(T('getDataAwal')).barang.length === 25, 'Data awal Tarakan menampilkan 25 barang');
+  const brSebelum = JSON.stringify(db.Barang.filter((b) => b.cabang === 'Berau'));
+  D(T('simpanDataAwal', { tanggal: '2026-11-26', kas: 40457000, stok: aw }));
+  const bt = D(T('bootstrap')).barang; cek(bt.length === 25 && bt[0].nama === '150' && bt[12].nama === 'TGG (5KG)' && !bt.some((b) => b.nama === 'NEW'), 'menyimpan data awal otomatis memasang 25 barang', bt.map((b) => b.nama));
+  const I = (s) => s.split(',').map((x) => { const q = x.split(' '); return { sku: q[0], qty: +q[1], harga: q[2] * 1000 }; }), tx = (j, d) => D(T('laporanTx', { tanggal: '2026-11-26', jenis: j, data: d })), JL = (n, m, s, a) => tx('penjualan', { nama: n, metode: m, items: I(s), alasanHarga: a });
+  cek(!T('laporanTx', { tanggal: '2026-11-26', jenis: 'penjualan', data: { metode: 'Tunai', items: I('75TS1 1 70') } }).ok, '75T rusak 70.000 diminta alasannya');
+  JL('', 'Tunai', '75TS1 1 70,75TS1 10 123,35S2 13 57,30K 25 48,TANGGUNG 1 45,TANGGUNG 5 40,LBR4CM 1 1045,LBR1CM 1 1045', 'rusak');
+  JL('', 'Transfer', '75TS1 43 123,AG120 2 197'); JL('Toko Afu', 'Transfer', '75TS1 20 123'); JL('', 'Transfer', '75PS1 36 115,35S1 80 76,35S2 1 65,TANGGUNG 2 45,LBR1CM 1 1045');
+  JL('Toko Gunawan', 'Kredit', '75TS1 10 123,75PS1 15 112,35S2 30 57,30K 15 48'); JL('Toko Afu', 'Kredit', '75TS1 50 123,35S2 30 57,30K 30 48,TANGGUNG 30 40');
+  JL('Toko Sinar Wahyu', 'Kredit', '75TS1 50 123,75PS1 30 112,50S1 10 79,50NW 10 84,35S1 10 76,35S2 15 57,30K 10 48,TANGGUNG 15 40'); JL('Pak Asril', 'Kredit', '75PS1 36 112'); JL('Fahri', 'Kredit', 'LBR5CM 3 1045,LBR3CM 3 1045,LBR2CM 3 1045');
+  const k = D(T('kreditLama', { nama: 'Toko Afu', tanggal: '2026-11-25', total: 6150000 })); tx('bayarKredit', { piutangId: k.piutang.id, nominal: 6150000, sumber: 'Rekening/QRIS' });
+  tx('pengeluaran', { nominal: 160000, keterangan: 'Mangga', sumber: 'Kas Laci' }); tx('pengeluaran', { nominal: 540000, keterangan: 'Ongkos mobil', sumber: 'Kas Laci' });
+  const h = D(T('laporanHarian', { tanggal: '2026-11-26' })), ss = {}; h.stok.forEach((x) => { ss[x.sku] = x.sisa; });
+  cek(h.kas.akhir === 45333000 && h.transfer === 25713000 && h.keluar === 647, 'laporan Tarakan 26-11 = buku kas', [h.kas.akhir, h.transfer, h.keluar]);
+  cek([ss['75TS1'], ss['75PS1'], ss['50NW'], ss['50S1'], ss['35S1'], ss['35S2'], ss['30K'], ss.TANGGUNG, ss.AG120, ss.LBR1CM].join() === '240,893,960,99,208,590,682,194,19,6', 'sisa stok Tarakan 26-11 = catatan stok', ss);
+  D(T('simpanLaporan', { tanggal: '2026-11-26', fisik: 45333000 }));
+  cek(JSON.stringify(db.Barang.filter((b) => b.cabang === 'Berau')) === brSebelum, 'Berau tidak berubah');
+}
+
+/* ---- v1.5.0: PDF laporan jadi ---- */
+{
+  const src = fs.readFileSync(__dirname + '/../src/client.js', 'utf8'), a = src.indexOf('const PDF_W'), b = src.indexOf('function angkaMin(n)'), g = src.match(/function angka\(n\).*\n/)[0], m = src.match(/function angkaMin\(n\).*\n/)[0];
+  const buat = new Function(g + m + src.slice(a, b) + ';return buatPdf;')(), baris = (n) => Array.from({ length: n }, (_, i) => ['Toko (uji) \\ ' + i + ' \u2014 75T 10, 35S2 20, 30K 15, TGG (5KG) 20 \uD83D\uDE4F', 1234000, '']);
+  const cekPdf = (n) => { const s = Buffer.from(buat({ judul: 'Laporan Uji, 01-01-2027', sub: 'x', stok: [['75T', '10-2', '8']], keluar: 2, bag: [['Kas laci', [['Saldo akhir', -5000, 'akhir']]], ['Kredit baru', baris(n)], ['Kosong', [['Uang di laci', 'Cocok', 'hijau'], ['', '', '']]]] })).toString('latin1'); const x = Number(s.match(/startxref\n(\d+)/)[1]); const off = s.slice(x).match(/^\d{10} 00000 n/gm).map((z) => parseInt(z, 10)); return { ok: s.slice(0, 8) === '%PDF-1.4' && s.slice(x, x + 4) === 'xref' && off.every((o, i) => s.slice(o).indexOf((i + 1) + ' 0 obj') === 0), hal: Number(s.match(/\/Count (\d+)/)[1]) }; };
+  const p1 = cekPdf(3), p2 = cekPdf(60); cek(p1.ok && p1.hal === 1, 'PDF satu halaman sah', p1); cek(p2.ok && p2.hal > 1, 'PDF panjang otomatis berlanjut ke halaman berikutnya', p2);
 }
 
 console.log('\n' + pass + ' lolos, ' + failN + ' gagal'); process.exit(failN ? 1 : 0);

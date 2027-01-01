@@ -1,5 +1,12 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.5.0 — 1 Januari 2027
+- **PDF di Lihat laporan jadi**: tombol **Unduh PDF** dan **Bagikan PDF**, ukuran A4, dibuat langsung di perangkat tanpa internet. Di HP, Unduh PDF menyimpan ke folder `DocUsaha/Laporan PDF` di vault.
+- **Lewat transfer** sekarang ada totalnya, dan **Kredit dibayar** menampilkan jumlah yang dibayar, tunai atau transfer, sisa atau lunas, dan totalnya. Berlaku di layar, PDF, Cetak, Kirim WA, dan Salin.
+- **Cabang Tarakan memakai 25 barangnya sendiri**: 150, 120, 75T, 75P, 75CPR, 50NW, 50S1, 35S1, 35S2, 50CPR, 30K, 10KG, TGG (5KG), 5KG PROFIL, WWN, TTP, dan lembaran 1 sampai 50 CM. Daftar 13 barang dari v1.4.2 diganti saat Owner menekan "Pakai daftar ini" atau menyimpan Data awal. Harga dan stok yang sudah diisi tidak ditimpa.
+- Berau, Samarinda, dan Palu tidak berubah daftar barangnya.
+- Server **Code.gs v1.5.0 wajib dipasang**.
+
 ## 1.4.3 — 31 Desember 2026
 - **Kredit lama bisa diubah**: tombol "Ubah" di halaman Kredit dan di daftar "Sudah dimasukkan" pada Tambah kredit lama, di laptop dan HP. Nama, tanggal, jumlah, yang sudah dibayar, dan catatan bisa dibetulkan.
 - Kalau kredit sudah ada pembayarannya di laporan, nama dan tanggal dikunci, dan jumlahnya tidak boleh lebih kecil dari yang sudah dibayar.
