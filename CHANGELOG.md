@@ -1,5 +1,19 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.6.1 — 2 Januari 2027
+- **Keterangan kondisi barang** di formulir penjualan, satu kolom per barang, misalnya "rusak, sudut patah". Tidak wajib diisi.
+- Keterangannya muncul di daftar penjualan, laporan jadi, PDF, Cetak, dan WA, misalnya "75T 1 (rusak)".
+- Kalau keterangan diisi, alasan harga tidak biasa tidak diminta lagi untuk barang itu.
+- Server **Code.gs v1.6.1 wajib dipasang**.
+
+## 1.6.0 — 2 Januari 2027
+- **Gaji karyawan di Laporan Harian**: di Uang keluar dan setor bank ada pilihan **Gaji karyawan** dan **Gaji lewat transfer** (khusus Owner). Gaji masuk ke tanggal laporan yang dibuka, memotong kasbon, dan langsung muncul di Gaji & Kasbon. Catatannya satu, jadi tidak dobel.
+- **Ubah dan hapus gaji** dari laporan; potongan kasbonnya ikut dihitung ulang atau dikembalikan.
+- **Peringatan gaji dobel**: karyawan dan periodenya sama, atau gajinya sudah diketik sebagai Pengeluaran.
+- **Gaji & Kasbon**: tab baru Gaji dibayar, keterangan gaji terakhir, dan Tanggal bayar di Proses Gaji.
+- Laporan jadi, PDF, Cetak, dan WA menulis "Gaji karyawan" dari kas laci dengan jumlahnya, tanpa nama.
+- Server **Code.gs v1.6.0 wajib dipasang**.
+
 ## 1.5.1 — 1 Januari 2027
 - **Lebih cepat saat menyimpan**: server cukup dipanggil sekali (sebelumnya dua kali), karena data layar terbaru ikut dikirim bersama balasan simpan.
 - **Akses Google Sheet jauh lebih sedikit**: setiap tab dibaca sekali jalan, dan semua perubahan ditulis sekaligus. Contoh: mengubah penjualan 8 barang dari 115 akses menjadi 44, memuat layar dari 42 menjadi 15.

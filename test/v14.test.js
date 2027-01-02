@@ -191,6 +191,41 @@ cek(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas.akhir === 1317000 && si
   cek(JSON.stringify(db.Barang.filter((b) => b.cabang === 'Berau')) === brSebelum, 'Berau tidak berubah');
 }
 
+/* ---- v1.6.0: gaji dari Laporan Harian = catatan yang sama dengan Gaji & Kasbon ---- */
+{
+  const TG = '2026-12-02', G = (d, x, f) => (f || O)('laporanTx', Object.assign({ cabang: 'Berau', tanggal: TG, jenis: 'gaji', data: d }, x));
+['2026-12-01', TG, '2026-12-03'].forEach((t) => { const row = db.Laporan.find((r) => r.cabang === 'Berau' && r.tanggal === t); if (row && row.status !== 'Dibuka') D(O('bukaLaporan', { tanggal: t, alasan: 'uji gaji' })); });
+  const kar = D(O('saveKaryawan', { cabang: 'Berau', nama: 'Budi Uji', skema: 'Bulanan', gajiPokok: 3000000 })).karyawan;
+  const sisa = () => db.Kasbon.filter((x) => x.karyawanId === kar.id).map((x) => x.sisa).join(), lap = () => D(O('laporanHarian', { tanggal: TG })), k0 = lap().kas.akhir;
+  D(O('laporanTx', { tanggal: '2026-12-01', jenis: 'kasbon', data: { karyawanId: kar.id, nominal: 500000 } })); D(O('laporanTx', { tanggal: '2026-12-03', jenis: 'kasbon', data: { karyawanId: kar.id, nominal: 200000 } }));
+  const k1 = lap().kas.akhir; cek(k1 === k0 - 500000 && sisa() === '500000,200000', 'kasbon uji siap', [k0, k1, sisa()]);
+  const g = D(G({ karyawanId: kar.id, periode: '2026-11', sumber: 'Kas Laci' }));
+  cek(g.transaksi.tanggal === TG && g.transaksi.nominal === 2500000 && g.isi.kas.gaji === -2500000 && g.isi.kas.akhir === k1 - 2500000, 'gaji masuk ke tanggal laporan, bukan hari ini', g.transaksi);
+  cek(sisa() === '0,200000' && /Dibayar: 2026-12-02/.test(g.gaji.teks), 'kasbon sebelum tanggal bayar terpotong, kasbon sesudahnya tidak', sisa());
+  cek(D(O('bootstrap', { cabang: 'Berau' })).gajiDibayar.some((t) => t.id === g.transaksi.id) && D(A('bootstrap')).gajiDibayar === undefined, 'muncul di Gaji & Kasbon, hanya untuk Owner');
+  const dbl = G({ karyawanId: kar.id, periode: '2026-11', sumber: 'Kas Laci' }), dbl2 = O('prosesGaji', { karyawanId: kar.id, periode: '2026-11' });
+  cek(dbl.code === 'GAJI_DOBEL' && dbl2.code === 'GAJI_DOBEL' && sisa() === '0,200000', 'gaji periode yang sama ditolak dulu', [dbl, dbl2]);
+  cek(!G({ karyawanId: kar.id, periode: '2026-10' }, {}, A).ok && !A('laporanTx', { tanggal: TG, aksi: 'hapus', id: g.transaksi.id }).ok && !A('laporanTx', { tanggal: TG, jenis: 'pengeluaran', id: g.transaksi.id, aksi: 'ubah', data: { nominal: 1, keterangan: 'x' } }).ok, 'Admin tidak bisa mengisi, mengubah, atau menghapus gaji');
+  const at = D(A('laporanHarian', { tanggal: TG })); cek(at.transaksi.find((t) => t.id === g.transaksi.id).nominal === null && !/2\.500\.000/.test(JSON.stringify(at.laporan || {})), 'jumlah gaji per orang tidak terlihat Admin');
+  const u = D(G({ karyawanId: kar.id, periode: '2026-11', bonus: 100000, potongKasbon: 300000, sumber: 'Rekening/QRIS' }, { aksi: 'ubah', id: g.transaksi.id }));
+  cek(u.transaksi.nominal === 2800000 && sisa() === '200000,200000' && u.isi.kas.akhir === k1 && u.isi.transaksi.filter((t) => t.jenis === 'GAJI').length === 1, 'ubah gaji: kasbon dihitung ulang, tidak dobel', [u.transaksi.nominal, sisa()]);
+  const h = D(O('laporanTx', { tanggal: TG, aksi: 'hapus', id: u.transaksi.id })); cek(sisa() === '500000,200000' && h.isi.kas.akhir === k1, 'hapus gaji mengembalikan kasbon dan kas', sisa());
+  D(O('laporanTx', { tanggal: '2026-12-01', jenis: 'pengeluaran', data: { nominal: 3000000, keterangan: 'Gaji Budi Uji', sumber: 'Kas Laci' } }));
+  cek(G({ karyawanId: kar.id, periode: '2026-11' }).code === 'GAJI_DOBEL' && G({ karyawanId: kar.id, periode: '2026-11', yakin: true }).ok, 'gaji yang pernah diketik sebagai Pengeluaran ikut diperingatkan, tetap bisa dilanjutkan');
+  const nol = D(O('saveKaryawan', { cabang: 'Berau', nama: 'Tanpa Gaji', skema: 'Bulanan' })).karyawan; cek(!G({ karyawanId: nol.id, periode: '2026-11' }).ok && !G({ karyawanId: 'x' }).ok, 'gaji 0 dan karyawan kosong ditolak');
+}
+
+/* ---- v1.6.1: keterangan kondisi barang di penjualan, tidak wajib ---- */
+{
+  const TG = '2026-12-02', J = (it, x) => O('laporanTx', Object.assign({ tanggal: TG, jenis: 'penjualan', data: { metode: 'Tunai', items: it } }, x)), sku = '75PS1';
+  D(O('laporanTx', { tanggal: TG, jenis: 'masuk', data: { sku: sku, qty: 10 } }));
+  const a = D(J([{ sku: sku, qty: 1, harga: 122000 }])); cek(a.transaksi.detail.lines[0].ket === undefined, 'keterangan kosong: penjualan tetap tersimpan');
+  cek(!J([{ sku: sku, qty: 1, harga: 50000 }]).ok, 'harga jauh di bawah biasa tanpa keterangan tetap diminta alasannya');
+  const b = D(J([{ sku: sku, qty: 1, harga: 50000, ket: ' rusak sudut ' }, { sku: sku, qty: 2, harga: 122000 }]));
+  cek(b.transaksi.detail.lines[0].ket === 'rusak sudut' && !b.transaksi.detail.lines[1].ket && /×1 \(rusak sudut\)/.test(b.transaksi.deskripsi), 'keterangan tersimpan per barang dan cukup sebagai alasan harga', b.transaksi);
+  const c = D(O('laporanTx', { tanggal: TG, jenis: 'penjualan', aksi: 'ubah', id: b.transaksi.id, data: { metode: 'Tunai', items: [{ sku: sku, qty: 1, harga: 122000, ket: '' }] } })); cek(!c.transaksi.detail.lines[0].ket, 'keterangan bisa dikosongkan lagi');
+}
+
 /* ---- v1.5.0: PDF laporan jadi ---- */
 {
   const src = fs.readFileSync(__dirname + '/../src/client.js', 'utf8'), a = src.indexOf('const PDF_W'), b = src.indexOf('function angkaMin(n)'), g = src.match(/function angka\(n\).*\n/)[0], m = src.match(/function angkaMin\(n\).*\n/)[0];

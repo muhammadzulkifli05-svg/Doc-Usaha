@@ -869,3 +869,8 @@ body.docu-layar-penuh .app-container { padding-bottom: 0 !important; }
 .docu-root .docu-shead .docu-shead-select { margin-left: -4px !important; }
 /* v1.4.3: tombol Ubah kredit lama */
 .docu-root button.dz-b.dz-ubah { margin-left: 12px; vertical-align: middle; } .docu-root button.dz-b.dz-kiri { padding-left: 0; margin-right: 12px; } .dz-brs:has(> span > .dz-ubah) { align-items: center; padding: 4px 0; } .docu-modal .docu-form > .dz-biru { margin-top: 14px; }
+/* v1.6.0: gaji di laporan harian */
+.docu-root .dz-gaji { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #E2E8F0; flex-wrap: wrap; } .docu-root .dz-gaji .docu-grow { flex: 1 1 160px; min-width: 0; } .docu-root .dz-gaji .is-klik, .docu-root .dz-gaji.is-klik { cursor: pointer; }
+.docu-modal.dz-pilihgaji button.dz-gajiorang { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 48px; margin-bottom: 8px; padding: 10px 14px; } .docu-modal .docu-slip-prev .is-bad { color: #B91C1C; font-weight: 700; }
+/* v1.6.1: keterangan kondisi barang */
+.dz-item-k { padding-bottom: 6px; } .dz-item-k > * { width: 100%; }
