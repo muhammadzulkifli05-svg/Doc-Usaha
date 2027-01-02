@@ -226,6 +226,42 @@ cek(D(O('laporanHarian', { tanggal: '2026-11-22' })).kas.akhir === 1317000 && si
   const c = D(O('laporanTx', { tanggal: TG, jenis: 'penjualan', aksi: 'ubah', id: b.transaksi.id, data: { metode: 'Tunai', items: [{ sku: sku, qty: 1, harga: 122000, ket: '' }] } })); cek(!c.transaksi.detail.lines[0].ket, 'keterangan bisa dikosongkan lagi');
 }
 
+/* ---- v1.6.2: gabungkan nama ---- */
+{
+  const src = fs.readFileSync(__dirname + '/../src/client.js', 'utf8'), a = src.indexOf('function kunciNama'), b = src.indexOf('function tglPendek(s)'), sama = new Function(src.slice(a, b) + ';return namaSerupa;')();
+  cek(sama('TK. Mutiara Jaya', 'mutiara jaya') && sama('Toko Fortuna', 'fortuna') && sama('Mutiara Jaya', 'Mutiar Jaya') && sama('H. Akbar', 'akbar') && sama('Chandra Selor', 'Candra Selor'), 'nama yang sama dikenali walau ditulis berbeda');
+  cek(!sama('Pak Renta', 'Bu Renta') && !sama('Toko Afu', 'Toko Ali') && !sama('Mutiara Jaya', 'Mutiara') && !sama('Cabang Jaya 1', 'Cabang Jaya 2') && !sama('Toko', 'H.') && !sama('', ''), 'nama yang berbeda tidak dianggap sama');
+  const TG = '2026-12-03', sku = '75PS1', T = (j, d, x) => D(O('laporanTx', Object.assign({ tanggal: TG, jenis: j, data: d }, x))), P = (n) => D(O('daftarPiutang', { semua: true })).piutang.filter((x) => x.nama.toLowerCase() === n.toLowerCase());
+  T('masuk', { sku: sku, qty: 20 }); D(O('kreditLama', { nama: 'sumber rejeki', tanggal: '2026-11-10', total: 1000000 }));
+  const j = T('penjualan', { nama: 'TK. Sumber Rejeki', metode: 'Kredit', items: [{ sku: sku, qty: 4, harga: 122000 }] }), pi = P('tk. sumber rejeki')[0]; T('bayarKredit', { piutangId: pi.id, nominal: 88000, sumber: 'Kas Laci' });
+  T('penjualan', { nama: 'TK. Sumber Rejeki', metode: 'Tunai', items: [{ sku: sku, qty: 1, harga: 122000 }] });
+  D(R('kreditLama', { cabang: 'Tarakan', nama: 'TK. Sumber Rejeki', tanggal: '2026-11-10', total: 777000 }, so));
+  const potret = () => { const l = D(O('laporanHarian', { tanggal: TG })); return JSON.stringify([l.kas, l.stok, l.transfer, l.kreditBaru, db.Barang.map((x) => x.stok), db.Transaksi.map((t) => [t.id, t.nominal, t.tanggal, t.metode]), db.Piutang.map((x) => [x.id, x.total, x.terbayar, x.sisa, x.status, x.waktu])]); }, seb = potret();
+  cek(!A('gabungNama', { dari: 'TK. Sumber Rejeki', ke: 'sumber rejeki' }).ok, 'gabung nama hanya untuk Owner');
+  cek(!O('gabungNama', { dari: 'sumber rejeki', ke: 'SUMBER REJEKI' }).ok && !O('gabungNama', { dari: 'tidak ada', ke: 'sumber rejeki' }).ok && !O('gabungNama', { dari: 'sumber rejeki', ke: 'tidak ada' }).ok && !O('gabungNama', { dari: '', ke: 'x' }).ok, 'nama kosong, sama, atau tidak ada ditolak'); cek(potret() === seb && P('sumber rejeki').length === 1, 'penolakan tidak mengubah apa pun');
+  const g = D(O('gabungNama', { dari: 'tk. sumber rejeki', ke: 'Sumber Rejeki' }));
+  cek(g.nama === 'sumber rejeki' && g.jumlah.kredit === 1 && g.jumlah.transaksi === 3 && g.sisa === 1000000 + 488000 - 88000 && !g.kembar.length, 'kredit, penjualan, dan pembayaran pindah ke satu nama', g);
+  cek(potret() === seb, 'uang, stok, kas, dan tanggal sama persis setelah digabung');
+  const tx = db.Transaksi.filter((t) => t.ref === 'sumber rejeki'); cek(tx.length === 3 && tx.some((t) => /^Cicilan kredit sumber rejeki \(sisa/.test(t.deskripsi)) && !db.Transaksi.some((t) => t.cabang === 'Berau' && /tk\. sumber/i.test(JSON.stringify(t))), 'nama lama tidak tersisa di transaksi Berau');
+  cek(D(R('daftarPiutang', { cabang: 'Tarakan', semua: true }, so)).piutang.some((x) => x.nama === 'TK. Sumber Rejeki' && x.total === 777000) && D(O('bootstrap', { cabang: 'Tarakan' })).pelanggan.some((x) => x.nama === 'TK. Sumber Rejeki'), 'nama yang sama di cabang lain tidak ikut berubah');
+  const pl = D(O('bootstrap')).pelanggan; cek(!pl.some((x) => /tk\. sumber/i.test(x.nama)) && pl.find((x) => x.nama === 'sumber rejeki').totalBelanja === 610000, 'daftar pelanggan Berau tinggal satu nama', pl.filter((x) => /sumber/i.test(x.nama)));
+  T('bayarKredit', { piutangId: pi.id, nominal: 400000, sumber: 'Kas Laci' }); cek(P('sumber rejeki').find((x) => x.id === pi.id).status === 'Lunas', 'kredit hasil gabungan tetap bisa dibayar');
+  T('penjualan', { nama: 'sumber rejeki', metode: 'Tunai', items: [{ sku: sku, qty: 1, harga: 122000 }] }, { aksi: 'ubah', id: tx.find((t) => t.metode === 'Tunai' && t.jenis === 'PENJUALAN').id });
+  D(O('kreditLama', { nama: 'UD Sumber Rejeki', tanggal: '2026-11-10', total: 1000000 })); const g2 = D(O('gabungNama', { dari: 'UD Sumber Rejeki', ke: 'sumber rejeki' })); cek(g2.kembar.length === 1 && g2.kembar[0].total === 1000000, 'kredit yang tercatat dua kali diberitahukan', g2); cek(!D(O('bootstrap', { cabang: 'SEMUA' })).pelanggan.some((x) => !x.nama || /^UD/.test(x.nama)), 'nama yang sudah digabung hilang dari daftar');
+}
+
+/* ---- v1.6.2: keterangan rusak menjadi cacat ---- */
+{
+  const TG = '2026-12-28', sku = '75PS1', J = (it, al) => D(O('laporanTx', { tanggal: TG, jenis: 'penjualan', data: { metode: 'Tunai', alasanHarga: al || '', items: it } })).transaksi.id, TX = (i) => db.Transaksi.find((t) => t.id === i);
+  D(O('laporanTx', { tanggal: TG, jenis: 'masuk', data: { sku: sku, qty: 9 } }));
+  const a = J([{ sku: sku, qty: 1, harga: 50000, ket: 'rusak' }, { sku: sku, qty: 1, harga: 50000, ket: 'Rusak sudut' }, { sku: sku, qty: 1, harga: 122000 }]), b = J([{ sku: sku, qty: 1, harga: 50000 }], '75P RUSAK'), c = J([{ sku: sku, qty: 1, harga: 122000, ket: 'pengrusakan' }]);
+  const nama = JSON.stringify(db.Transaksi.filter((t) => t.jenis === 'RUSAK')), uang = () => JSON.stringify([db.Transaksi.map((t) => [t.nominal, t.hpp]), db.Barang.map((x) => x.stok), D(O('laporanHarian', { tanggal: TG })).kas]), u = uang();
+  cek(D(O('bootstrap')).ketCacat === false && !A('rapikanCacat', {}).ok, 'ubah rusak ke cacat: ditandai belum, hanya Owner'); const r = D(O('rapikanCacat', {})), L = JSON.parse(TX(a).detail).lines;
+  cek(L[0].ket === 'cacat' && L[1].ket === 'Cacat sudut' && !L[2].ket && /\(cacat\).*\(Cacat sudut\)/.test(TX(a).deskripsi) && !/rusak/i.test(TX(a).deskripsi) && JSON.parse(TX(b).detail).alasanHarga === '75P CACAT', 'keterangan dan alasan yang terlanjur ditulis rusak menjadi cacat', TX(a));
+  cek(JSON.parse(TX(c).detail).lines[0].ket === 'pengrusakan' && JSON.stringify(db.Transaksi.filter((t) => t.jenis === 'RUSAK')) === nama && uang() === u, 'kata lain, menu Barang Rusak, uang, dan stok tidak berubah');
+  cek(r.jumlah >= 2 && D(O('bootstrap')).ketCacat === true && D(O('rapikanCacat', {})).jumlah === 0, 'pengubahan berjalan sekali saja', r);
+}
+
 /* ---- v1.5.0: PDF laporan jadi ---- */
 {
   const src = fs.readFileSync(__dirname + '/../src/client.js', 'utf8'), a = src.indexOf('const PDF_W'), b = src.indexOf('function angkaMin(n)'), g = src.match(/function angka\(n\).*\n/)[0], m = src.match(/function angkaMin\(n\).*\n/)[0];

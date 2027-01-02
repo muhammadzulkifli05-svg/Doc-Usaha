@@ -16,6 +16,12 @@ Datanya disimpan di **Google Sheet DocUsaha** melalui server Google Apps Script,
 |---|---|---|
 | ![](docs/screenshots/31_hp_beranda_admin_kas_kecil.png) | ![](docs/screenshots/32_hp_kasir_foto_bukti_transfer.png) | ![](docs/screenshots/36_hp_scan_ai_periksa.png) |
 
+## Baru di v1.6.2
+- **Pemberitahuan nama sama:** saat nama toko diketik, plugin memberi tahu kalau namanya sudah ada atau mirip, misalnya "TK. Mutiara Jaya" dan "mutiara jaya", lengkap dengan tombol untuk memakai nama yang sudah ada.
+- **Gabungkan nama** di halaman Kredit dan Nama Pemesan, khusus Owner. Penjualan, kredit, pembayaran, dan pesanan pindah ke satu nama. Uang, stok, dan tanggal tidak berubah, dan cabang lain tidak ikut.
+- Kolom keterangan barang memakai kata **cacat**, bukan rusak. Keterangan dan alasan harga yang terlanjur ditulis "rusak" diubah menjadi "cacat" satu kali, otomatis, saat Owner membuka plugin.
+- Server **Code.gs v1.6.2 wajib dipasang**.
+
 ## Baru di v1.6.1
 - **Keterangan kondisi barang** di formulir penjualan, satu kolom per barang, misalnya "rusak, sudut patah". Tidak wajib diisi.
 - Keterangannya muncul di daftar penjualan, laporan jadi, PDF, Cetak, dan WA, misalnya "75T 1 (rusak)".
@@ -272,18 +278,18 @@ Di HP tampilan otomatis berubah ke tata letak ponsel: header hijau dengan jam, k
 **Cara A — lewat terminal (rilis dibuat otomatis):**
 
 ```bash
-cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.6.1)
+cd DocUsaha-GitHub            # folder repo ini (sudah berisi commit & tag 1.6.2)
 git remote add origin https://github.com/NAMA-AKUN/docusaha-obsidian.git
 git push -u origin main
-git push origin 1.6.1         # memicu GitHub Actions → GitHub Release otomatis
+git push origin 1.6.2         # memicu GitHub Actions → GitHub Release otomatis
 ```
 
 **Cara B — lewat situs GitHub (tanpa terminal):**
 1. github.com → **New repository** → nama `docusaha-obsidian` → *Create repository*.
 2. **uploading an existing file** → seret semua isi folder repo ini (kecuali folder `.git`) → *Commit changes*.
-3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.6.1` → *Create new tag*.
-4. Judul `DocUsaha 1.6.1`, tempel isi `RELEASE-NOTES-1.6.1.md`.
-5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.6.1.zip` → **Publish release**.
+3. **Releases → Draft a new release** → *Choose a tag*: ketik `1.6.2` → *Create new tag*.
+4. Judul `DocUsaha 1.6.2`, tempel isi `RELEASE-NOTES-1.6.2.md`.
+5. Lampirkan file dari folder rilis: `main.js`, `manifest.json`, `styles.css`, `Code.gs`, `docusaha-1.6.2.zip` → **Publish release**.
 
 Aturan Obsidian/BRAT: tag rilis **harus sama persis** dengan `version` di `manifest.json` (tanpa awalan `v`), dan `main.js`, `manifest.json`, `styles.css` harus dilampirkan sebagai file terpisah di rilis.
 

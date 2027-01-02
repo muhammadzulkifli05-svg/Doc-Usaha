@@ -1,5 +1,11 @@
 # Catatan perubahan DocUsaha (Doc-U)
 
+## 1.6.2 — 2 Januari 2027
+- **Pemberitahuan nama sama:** saat nama toko diketik, plugin memberi tahu kalau namanya sudah ada atau mirip, misalnya "TK. Mutiara Jaya" dan "mutiara jaya", lengkap dengan tombol untuk memakai nama yang sudah ada.
+- **Gabungkan nama** di halaman Kredit dan Nama Pemesan, khusus Owner. Penjualan, kredit, pembayaran, dan pesanan pindah ke satu nama. Uang, stok, dan tanggal tidak berubah, dan cabang lain tidak ikut.
+- Kolom keterangan barang memakai kata **cacat**, bukan rusak. Keterangan dan alasan harga yang terlanjur ditulis "rusak" diubah menjadi "cacat" satu kali, otomatis, saat Owner membuka plugin.
+- Server **Code.gs v1.6.2 wajib dipasang**.
+
 ## 1.6.1 — 2 Januari 2027
 - **Keterangan kondisi barang** di formulir penjualan, satu kolom per barang, misalnya "rusak, sudut patah". Tidak wajib diisi.
 - Keterangannya muncul di daftar penjualan, laporan jadi, PDF, Cetak, dan WA, misalnya "75T 1 (rusak)".

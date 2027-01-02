@@ -874,3 +874,7 @@ body.docu-layar-penuh .app-container { padding-bottom: 0 !important; }
 .docu-modal.dz-pilihgaji button.dz-gajiorang { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; height: auto; min-height: 48px; margin-bottom: 8px; padding: 10px 14px; } .docu-modal .docu-slip-prev .is-bad { color: #B91C1C; font-weight: 700; }
 /* v1.6.1: keterangan kondisi barang */
 .dz-item-k { padding-bottom: 6px; } .dz-item-k > * { width: 100%; }
+/* v1.6.2: nama sama atau mirip */
+.dz-info-nama { display: flex; flex-direction: column; gap: 8px; } .dz-info-nama:empty { display: none; } .dz-pita { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; } .dz-pita-nama { display: flex; flex-direction: column; gap: 10px; } .docu-pad > .dz-pita-nama { margin-bottom: 16px; } .docu-root button.dz-b.dz-gabung { align-self: flex-start; }
+.docu-field > .dz-info-nama { margin-top: 8px; }
+.docu-kasir-s .dz-pita { scroll-margin-bottom: 110px; }

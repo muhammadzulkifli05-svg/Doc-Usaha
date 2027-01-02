@@ -7,7 +7,7 @@
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.6.1';
+var DOCU_VERSION = '1.6.2';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -770,7 +770,7 @@ function createDocUEngine(store, env) {
       kategoriPengeluaran: DOCU_KATEGORI_PENGELUARAN, versi: DOCU_VERSION, tanggalServer: ymd(), jamServer: hm(),
       summary: summary(cab, ctx),
       barang: urutBarang(filter('Barang', function (b) { return inCab(b.cabang, cab) && aktifBrg(b); })).map(function (b) { return pubBarang(b, ctx); }),
-      pelanggan: filter('Pelanggan', function (c) { return cab === 'SEMUA' || str(c.cabang).split(',').map(str).indexOf(cab) >= 0; })
+      pelanggan: filter('Pelanggan', function (c) { return str(c.nama) && (cab === 'SEMUA' || str(c.cabang).split(',').map(str).indexOf(cab) >= 0); })
         .map(function (c) { return { id: c.id, nama: c.nama, wa: c.wa, catatan: c.catatan, cabang: c.cabang, totalBelanja: num(c.totalBelanja), jumlahTransaksi: num(c.jumlahTransaksi), terakhir: c.terakhir }; }),
       karyawan: filter('Karyawan', function (k) { return inCab(k.cabang, cab) && truthy(k.aktif); }).map(function (k) { return pubKaryawan(k, ctx); }),
       kasbon: filter('Kasbon', function (k) { return inCab(k.cabang, cab) && ['Disetujui', 'Menunggu'].indexOf(str(k.status)) >= 0 && (str(k.status) === 'Menunggu' || num(k.sisa) > 0); })
@@ -787,6 +787,7 @@ function createDocUEngine(store, env) {
     out.keamanan = cfg('keamanan', KEAMANAN_DEF);
     out.penyebabRusak = DOCU_PENYEBAB_RUSAK;
     if (isOwner(ctx)) {
+      out.ketCacat = !!cfg('ketCacat', {}).selesai;
       out.gajiDibayar = filter('Transaksi', function (t) { return t.jenis === 'GAJI' && live(t) && inCab(t.cabang, cab); }).sort(function (a, b) { return str(a.tanggal) < str(b.tanggal) ? 1 : str(a.tanggal) > str(b.tanggal) ? -1 : 0; }).slice(0, 60).map(function (t) { return pubTx(t, ctx); });
       out.perCabang = DOCU_CABANG.map(function (c) { var s = summary(c, ctx); s.cabang = c; return s; });
       var n = rows('Notifikasi'); out.notifTerakhir = n.slice(-5).reverse();
@@ -883,7 +884,7 @@ function createDocUEngine(store, env) {
       var tier = it.tier === 'Grosir' ? 'Grosir' : 'Eceran';
       var harga = it.harga !== undefined && it.harga !== null && it.harga !== '' ? num(it.harga) : num(tier === 'Grosir' ? b.hargaGrosir : b.hargaEceran);
       var ln = { sku: b.sku, nama: b.nama, qty: q, tier: tier, harga: harga, sub: q * harga, satuan: b.satuan || 'pcs', hpp: num(b.hpp) };
-      if (str(it.ket)) ln.ket = str(it.ket).slice(0, 120); /* v1.6.1: kondisi barang, mis. rusak */
+      if (str(it.ket)) ln.ket = str(it.ket).slice(0, 120); /* v1.6.1: kondisi barang, mis. cacat */
       lines.push(ln);
       subtotal += q * harga; hpp += q * num(b.hpp); qty += q;
     });
@@ -2144,6 +2145,76 @@ function createDocUEngine(store, env) {
     x.status = 'Batal'; store.save('Piutang', x); audit(ctx.username, 'HAPUS_KREDIT_LAMA', { id: x.id, nama: x.nama, total: num(x.total) });
     activity(ctx, x.cabang, 'HAPUS', 'Kredit lama ' + x.nama + ' ' + rp(x.total) + ' dihapus', null, false, x.id);
     return { ok: true };
+  } };
+
+  /* v1.6.2: keterangan barang yang terlanjur ditulis "rusak" menjadi "cacat", sekali saja. Hanya tulisannya; menu Barang Rusak tidak disentuh. */
+  function cacat(s) { return str(s).replace(/\brusak\b/gi, function (x) { return x === 'RUSAK' ? 'CACAT' : x.charAt(0) === 'R' ? 'Cacat' : 'cacat'; }); }
+  A.rapikanCacat = { owner: true, write: true, fn: function (ctx) {
+    if (cfg('ketCacat', {}).selesai) return { jumlah: 0 };
+    var id = [];
+    filter('Transaksi', function (t) { return t.jenis === 'PENJUALAN' && /rusak/i.test(str(t.detail)); }).forEach(function (t) {
+      var d = json(t.detail, {}), ubah = false;
+      (d.lines || []).forEach(function (l) {
+        var b = cacat(l.ket); if (!l.ket || b === str(l.ket)) return;
+        t.deskripsi = str(t.deskripsi).split(' (' + l.ket + ')').join(' (' + b + ')'); l.ket = b; ubah = true;
+      });
+      if (d.alasanHarga && cacat(d.alasanHarga) !== str(d.alasanHarga)) { d.alasanHarga = cacat(d.alasanHarga); ubah = true; }
+      if (ubah) { t.detail = JSON.stringify(d); store.save('Transaksi', t); id.push(t.id); }
+    });
+    setCfg('ketCacat', { selesai: true });
+    if (id.length) audit(ctx.username, 'RAPIKAN_CACAT', JSON.stringify({ jumlah: id.length, transaksi: id }).slice(0, 45000));
+    return { jumlah: id.length };
+  } };
+
+  /* v1.6.2: satu toko tertulis dengan dua nama. Hanya nama yang berpindah; nominal, stok, kas, dan tanggal tidak disentuh. */
+  A.gabungNama = { owner: true, write: true, fn: function (ctx, p) {
+    var c = writeCab(ctx, p.cabang), dari = str(p.dari), ke = str(p.ke), ld = lc(dari), lk = lc(ke), id = { kredit: [], transaksi: [], pesanan: [] };
+    if (!ld || !lk) fail('VALID', 'Pilih kedua namanya dulu.');
+    if (ld === lk) fail('VALID', 'Kedua nama sama. Pilih dua nama yang berbeda.');
+    if (ld === 'pelanggan umum' || lk === 'pelanggan umum') fail('VALID', 'Pelanggan Umum tidak bisa digabung.');
+    function diCab(r) { return str(r.cabang) === c; }
+    function punya(l) { return function (r) { return lc(r.nama) === l; }; }
+    function cabPl(r) { return str(r.cabang).split(',').map(str).filter(Boolean); }
+    var JN = ['PENJUALAN', 'CICILAN', 'DP_PESANAN'];
+    var pk = find('Pelanggan', punya(lk)), pd = find('Pelanggan', punya(ld));
+    var ada = (pk && cabPl(pk).indexOf(c) >= 0 && pk) || find('Piutang', function (r) { return diCab(r) && lc(r.nama) === lk; });
+    if (!ada) fail('VALID', 'Nama ' + ke + ' tidak ditemukan di cabang ' + c + '.');
+    ke = str(ada.nama);
+    filter('Piutang', function (r) { return diCab(r) && lc(r.nama) === ld; }).forEach(function (x) { x.nama = ke; store.save('Piutang', x); id.kredit.push(x.id); });
+    var belanja = 0, kali = 0;
+    filter('Transaksi', function (t) { return diCab(t) && JN.indexOf(str(t.jenis)) >= 0 && lc(t.ref) === ld; }).forEach(function (t) {
+      var lama = str(t.ref), d = json(t.detail, {}), awalan = ['Cicilan kredit ', 'DP kredit ', 'DP pesanan '].filter(function (a) { return str(t.deskripsi).indexOf(a + lama) === 0; })[0];
+      if (awalan) t.deskripsi = awalan + ke + str(t.deskripsi).slice((awalan + lama).length);
+      if (d.pemesan && lc(d.pemesan.nama) === ld) { d.pemesan.nama = ke; t.detail = JSON.stringify(d); }
+      t.ref = ke; store.save('Transaksi', t); id.transaksi.push(t.id);
+      if (t.jenis === 'PENJUALAN' && live(t)) { belanja += num(t.nominal); kali++; }
+    });
+    filter('Pesanan', function (r) { return diCab(r) && lc(r.nama) === ld; }).forEach(function (x) { x.nama = ke; store.save('Pesanan', x); id.pesanan.push(x.id); });
+    if (!id.kredit.length && !id.transaksi.length && !id.pesanan.length && !(pd && cabPl(pd).indexOf(c) >= 0)) fail('VALID', 'Nama ' + dari + ' tidak ditemukan di cabang ' + c + '.');
+    /* daftar pelanggan dipakai bersama semua cabang: nama lama hanya dilepas dari cabang ini */
+    if (pd) {
+      var sisa = cabPl(pd).filter(function (x) { return x !== c; });
+      ['Piutang', 'Pesanan', 'Transaksi'].forEach(function (tb) { filter(tb, function (r) { return lc(tb === 'Transaksi' ? r.ref : r.nama) === ld; }).forEach(function (r) { if (sisa.indexOf(str(r.cabang)) < 0) sisa.push(str(r.cabang)); }); });
+      if (!sisa.length) { belanja = Math.max(belanja, num(pd.totalBelanja)); kali = Math.max(kali, num(pd.jumlahTransaksi)); }
+      if (pk) {
+        if (!str(pk.wa)) pk.wa = str(pd.wa);
+        if (!str(pk.catatan)) pk.catatan = str(pd.catatan);
+        if (str(pd.terakhir) > str(pk.terakhir)) pk.terakhir = pd.terakhir;
+        pk.totalBelanja = round(num(pk.totalBelanja) + belanja); pk.jumlahTransaksi = num(pk.jumlahTransaksi) + kali;
+      }
+      if (sisa.length) { pd.cabang = sisa.join(','); pd.totalBelanja = Math.max(0, num(pd.totalBelanja) - belanja); pd.jumlahTransaksi = Math.max(0, num(pd.jumlahTransaksi) - kali); }
+      else if (pk) { pd.nama = ''; pd.cabang = ''; pd.totalBelanja = 0; pd.jumlahTransaksi = 0; pd.catatan = 'Digabung ke ' + ke; }
+      else pd.nama = ke;
+      store.save('Pelanggan', pd);
+    }
+    if (pk) { var ck = cabPl(pk); if (ck.indexOf(c) < 0) { ck.push(c); pk.cabang = ck.join(','); } store.save('Pelanggan', pk); }
+    /* kredit yang sama persis mungkin tercatat dua kali, sekali untuk tiap nama */
+    var lihat = {}, kembar = [], buka = filter('Piutang', function (r) { return diCab(r) && lc(r.nama) === lk && str(r.status) !== 'Batal'; }).map(pubPiutang);
+    buka.forEach(function (x) { var k = x.tanggal + '|' + x.total; if (lihat[k]) kembar.push({ tanggal: x.tanggal, total: x.total }); lihat[k] = 1; });
+    var n = { kredit: id.kredit.length, transaksi: id.transaksi.length, pesanan: id.pesanan.length };
+    audit(ctx.username, 'GABUNG_NAMA', JSON.stringify({ cabang: c, dari: dari, ke: ke, jumlah: n, kredit: id.kredit, pesanan: id.pesanan, transaksi: id.transaksi }).slice(0, 45000));
+    activity(ctx, c, 'GABUNG_NAMA', 'Nama ' + dari + ' digabung ke ' + ke + ' (' + n.kredit + ' kredit, ' + n.transaksi + ' transaksi)', null, false, '');
+    return { nama: ke, jumlah: n, sisa: buka.reduce(function (a, x) { return a + x.sisa; }, 0), kembar: kembar };
   } };
 
   /* ---------- Antrean offline (beberapa aksi sekaligus) ---------- */

@@ -167,7 +167,7 @@ cek(h1.transaksi.length === 3 && h1.adaLagi && h2.transaksi[0].id !== h1.transak
 cek(D(OW('riwayat', { cabang: 'Berau', offset: 99999 })).transaksi.length === 0, '#15 halaman di luar batas = kosong');
 
 /* ===== 16. Versi server di setiap balasan ===== */
-cek(OW('bootstrap').versi === '1.6.1', '#16 balasan server membawa nomor versi');
+cek(OW('bootstrap').versi === '1.6.2', '#16 balasan server membawa nomor versi');
 cek(db.Sesi.find((s) => s.sid === sb.sha('sid|' + lo3.sid)).versi === '1.2.0', '#16 versi plugin tiap perangkat tercatat');
 
 /* ===== 18. Edit penjualan & pesanan ===== */

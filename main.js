@@ -1,4 +1,4 @@
-/* DocUsaha (Doc-U) v1.6.1 — dibuat otomatis oleh build.mjs dari folder src/. */
+/* DocUsaha (Doc-U) v1.6.2 — dibuat otomatis oleh build.mjs dari folder src/. */
 /* ==========================================================================
  * DocUsaha (Doc-U) — Plugin Obsidian
  * Laptop (Windows/Mac/Linux) & HP (Android/iOS) · Server: Google Sheet + Apps Script
@@ -16,7 +16,7 @@ const { Plugin, ItemView, Modal, Notice, PluginSettingTab, Setting, requestUrl, 
  * lalu jalankan `node build.mjs`.
  * ========================================================================== */
 
-var DOCU_VERSION = '1.6.1';
+var DOCU_VERSION = '1.6.2';
 var DOCU_CABANG = ['Berau', 'Tarakan', 'Samarinda', 'Palu'];
 
 /* Daftar barang diambil dari header tab buku stok di Google Sheet DocUsaha */
@@ -779,7 +779,7 @@ function createDocUEngine(store, env) {
       kategoriPengeluaran: DOCU_KATEGORI_PENGELUARAN, versi: DOCU_VERSION, tanggalServer: ymd(), jamServer: hm(),
       summary: summary(cab, ctx),
       barang: urutBarang(filter('Barang', function (b) { return inCab(b.cabang, cab) && aktifBrg(b); })).map(function (b) { return pubBarang(b, ctx); }),
-      pelanggan: filter('Pelanggan', function (c) { return cab === 'SEMUA' || str(c.cabang).split(',').map(str).indexOf(cab) >= 0; })
+      pelanggan: filter('Pelanggan', function (c) { return str(c.nama) && (cab === 'SEMUA' || str(c.cabang).split(',').map(str).indexOf(cab) >= 0); })
         .map(function (c) { return { id: c.id, nama: c.nama, wa: c.wa, catatan: c.catatan, cabang: c.cabang, totalBelanja: num(c.totalBelanja), jumlahTransaksi: num(c.jumlahTransaksi), terakhir: c.terakhir }; }),
       karyawan: filter('Karyawan', function (k) { return inCab(k.cabang, cab) && truthy(k.aktif); }).map(function (k) { return pubKaryawan(k, ctx); }),
       kasbon: filter('Kasbon', function (k) { return inCab(k.cabang, cab) && ['Disetujui', 'Menunggu'].indexOf(str(k.status)) >= 0 && (str(k.status) === 'Menunggu' || num(k.sisa) > 0); })
@@ -796,6 +796,7 @@ function createDocUEngine(store, env) {
     out.keamanan = cfg('keamanan', KEAMANAN_DEF);
     out.penyebabRusak = DOCU_PENYEBAB_RUSAK;
     if (isOwner(ctx)) {
+      out.ketCacat = !!cfg('ketCacat', {}).selesai;
       out.gajiDibayar = filter('Transaksi', function (t) { return t.jenis === 'GAJI' && live(t) && inCab(t.cabang, cab); }).sort(function (a, b) { return str(a.tanggal) < str(b.tanggal) ? 1 : str(a.tanggal) > str(b.tanggal) ? -1 : 0; }).slice(0, 60).map(function (t) { return pubTx(t, ctx); });
       out.perCabang = DOCU_CABANG.map(function (c) { var s = summary(c, ctx); s.cabang = c; return s; });
       var n = rows('Notifikasi'); out.notifTerakhir = n.slice(-5).reverse();
@@ -892,7 +893,7 @@ function createDocUEngine(store, env) {
       var tier = it.tier === 'Grosir' ? 'Grosir' : 'Eceran';
       var harga = it.harga !== undefined && it.harga !== null && it.harga !== '' ? num(it.harga) : num(tier === 'Grosir' ? b.hargaGrosir : b.hargaEceran);
       var ln = { sku: b.sku, nama: b.nama, qty: q, tier: tier, harga: harga, sub: q * harga, satuan: b.satuan || 'pcs', hpp: num(b.hpp) };
-      if (str(it.ket)) ln.ket = str(it.ket).slice(0, 120); /* v1.6.1: kondisi barang, mis. rusak */
+      if (str(it.ket)) ln.ket = str(it.ket).slice(0, 120); /* v1.6.1: kondisi barang, mis. cacat */
       lines.push(ln);
       subtotal += q * harga; hpp += q * num(b.hpp); qty += q;
     });
@@ -2155,6 +2156,76 @@ function createDocUEngine(store, env) {
     return { ok: true };
   } };
 
+  /* v1.6.2: keterangan barang yang terlanjur ditulis "rusak" menjadi "cacat", sekali saja. Hanya tulisannya; menu Barang Rusak tidak disentuh. */
+  function cacat(s) { return str(s).replace(/\brusak\b/gi, function (x) { return x === 'RUSAK' ? 'CACAT' : x.charAt(0) === 'R' ? 'Cacat' : 'cacat'; }); }
+  A.rapikanCacat = { owner: true, write: true, fn: function (ctx) {
+    if (cfg('ketCacat', {}).selesai) return { jumlah: 0 };
+    var id = [];
+    filter('Transaksi', function (t) { return t.jenis === 'PENJUALAN' && /rusak/i.test(str(t.detail)); }).forEach(function (t) {
+      var d = json(t.detail, {}), ubah = false;
+      (d.lines || []).forEach(function (l) {
+        var b = cacat(l.ket); if (!l.ket || b === str(l.ket)) return;
+        t.deskripsi = str(t.deskripsi).split(' (' + l.ket + ')').join(' (' + b + ')'); l.ket = b; ubah = true;
+      });
+      if (d.alasanHarga && cacat(d.alasanHarga) !== str(d.alasanHarga)) { d.alasanHarga = cacat(d.alasanHarga); ubah = true; }
+      if (ubah) { t.detail = JSON.stringify(d); store.save('Transaksi', t); id.push(t.id); }
+    });
+    setCfg('ketCacat', { selesai: true });
+    if (id.length) audit(ctx.username, 'RAPIKAN_CACAT', JSON.stringify({ jumlah: id.length, transaksi: id }).slice(0, 45000));
+    return { jumlah: id.length };
+  } };
+
+  /* v1.6.2: satu toko tertulis dengan dua nama. Hanya nama yang berpindah; nominal, stok, kas, dan tanggal tidak disentuh. */
+  A.gabungNama = { owner: true, write: true, fn: function (ctx, p) {
+    var c = writeCab(ctx, p.cabang), dari = str(p.dari), ke = str(p.ke), ld = lc(dari), lk = lc(ke), id = { kredit: [], transaksi: [], pesanan: [] };
+    if (!ld || !lk) fail('VALID', 'Pilih kedua namanya dulu.');
+    if (ld === lk) fail('VALID', 'Kedua nama sama. Pilih dua nama yang berbeda.');
+    if (ld === 'pelanggan umum' || lk === 'pelanggan umum') fail('VALID', 'Pelanggan Umum tidak bisa digabung.');
+    function diCab(r) { return str(r.cabang) === c; }
+    function punya(l) { return function (r) { return lc(r.nama) === l; }; }
+    function cabPl(r) { return str(r.cabang).split(',').map(str).filter(Boolean); }
+    var JN = ['PENJUALAN', 'CICILAN', 'DP_PESANAN'];
+    var pk = find('Pelanggan', punya(lk)), pd = find('Pelanggan', punya(ld));
+    var ada = (pk && cabPl(pk).indexOf(c) >= 0 && pk) || find('Piutang', function (r) { return diCab(r) && lc(r.nama) === lk; });
+    if (!ada) fail('VALID', 'Nama ' + ke + ' tidak ditemukan di cabang ' + c + '.');
+    ke = str(ada.nama);
+    filter('Piutang', function (r) { return diCab(r) && lc(r.nama) === ld; }).forEach(function (x) { x.nama = ke; store.save('Piutang', x); id.kredit.push(x.id); });
+    var belanja = 0, kali = 0;
+    filter('Transaksi', function (t) { return diCab(t) && JN.indexOf(str(t.jenis)) >= 0 && lc(t.ref) === ld; }).forEach(function (t) {
+      var lama = str(t.ref), d = json(t.detail, {}), awalan = ['Cicilan kredit ', 'DP kredit ', 'DP pesanan '].filter(function (a) { return str(t.deskripsi).indexOf(a + lama) === 0; })[0];
+      if (awalan) t.deskripsi = awalan + ke + str(t.deskripsi).slice((awalan + lama).length);
+      if (d.pemesan && lc(d.pemesan.nama) === ld) { d.pemesan.nama = ke; t.detail = JSON.stringify(d); }
+      t.ref = ke; store.save('Transaksi', t); id.transaksi.push(t.id);
+      if (t.jenis === 'PENJUALAN' && live(t)) { belanja += num(t.nominal); kali++; }
+    });
+    filter('Pesanan', function (r) { return diCab(r) && lc(r.nama) === ld; }).forEach(function (x) { x.nama = ke; store.save('Pesanan', x); id.pesanan.push(x.id); });
+    if (!id.kredit.length && !id.transaksi.length && !id.pesanan.length && !(pd && cabPl(pd).indexOf(c) >= 0)) fail('VALID', 'Nama ' + dari + ' tidak ditemukan di cabang ' + c + '.');
+    /* daftar pelanggan dipakai bersama semua cabang: nama lama hanya dilepas dari cabang ini */
+    if (pd) {
+      var sisa = cabPl(pd).filter(function (x) { return x !== c; });
+      ['Piutang', 'Pesanan', 'Transaksi'].forEach(function (tb) { filter(tb, function (r) { return lc(tb === 'Transaksi' ? r.ref : r.nama) === ld; }).forEach(function (r) { if (sisa.indexOf(str(r.cabang)) < 0) sisa.push(str(r.cabang)); }); });
+      if (!sisa.length) { belanja = Math.max(belanja, num(pd.totalBelanja)); kali = Math.max(kali, num(pd.jumlahTransaksi)); }
+      if (pk) {
+        if (!str(pk.wa)) pk.wa = str(pd.wa);
+        if (!str(pk.catatan)) pk.catatan = str(pd.catatan);
+        if (str(pd.terakhir) > str(pk.terakhir)) pk.terakhir = pd.terakhir;
+        pk.totalBelanja = round(num(pk.totalBelanja) + belanja); pk.jumlahTransaksi = num(pk.jumlahTransaksi) + kali;
+      }
+      if (sisa.length) { pd.cabang = sisa.join(','); pd.totalBelanja = Math.max(0, num(pd.totalBelanja) - belanja); pd.jumlahTransaksi = Math.max(0, num(pd.jumlahTransaksi) - kali); }
+      else if (pk) { pd.nama = ''; pd.cabang = ''; pd.totalBelanja = 0; pd.jumlahTransaksi = 0; pd.catatan = 'Digabung ke ' + ke; }
+      else pd.nama = ke;
+      store.save('Pelanggan', pd);
+    }
+    if (pk) { var ck = cabPl(pk); if (ck.indexOf(c) < 0) { ck.push(c); pk.cabang = ck.join(','); } store.save('Pelanggan', pk); }
+    /* kredit yang sama persis mungkin tercatat dua kali, sekali untuk tiap nama */
+    var lihat = {}, kembar = [], buka = filter('Piutang', function (r) { return diCab(r) && lc(r.nama) === lk && str(r.status) !== 'Batal'; }).map(pubPiutang);
+    buka.forEach(function (x) { var k = x.tanggal + '|' + x.total; if (lihat[k]) kembar.push({ tanggal: x.tanggal, total: x.total }); lihat[k] = 1; });
+    var n = { kredit: id.kredit.length, transaksi: id.transaksi.length, pesanan: id.pesanan.length };
+    audit(ctx.username, 'GABUNG_NAMA', JSON.stringify({ cabang: c, dari: dari, ke: ke, jumlah: n, kredit: id.kredit, pesanan: id.pesanan, transaksi: id.transaksi }).slice(0, 45000));
+    activity(ctx, c, 'GABUNG_NAMA', 'Nama ' + dari + ' digabung ke ' + ke + ' (' + n.kredit + ' kredit, ' + n.transaksi + ' transaksi)', null, false, '');
+    return { nama: ke, jumlah: n, sisa: buka.reduce(function (a, x) { return a + x.sisa; }, 0), kembar: kembar };
+  } };
+
   /* ---------- Antrean offline (beberapa aksi sekaligus) ---------- */
   A.batch = { write: true, fn: function (ctx, p, meta) {
     return (p.ops || []).map(function (op) {
@@ -2225,7 +2296,7 @@ const VIEW_TYPE = 'docusaha-view';
 const DEFAULTS = {
   serverKode: '', demo: false, session: null, refreshDetik: 60, sembunyikanNominal: false,
   folderEkspor: 'DocUsaha', simpanFotoKeVault: true, cabangTerakhir: 'SEMUA', antrean: [], demoDb: null,
-  zonaLabel: 'WITA', tzOffset: 480, tema: 'terang', deviceId: '', deviceNama: '', pinAktif: false, pinHash: '', pinMenit: 5, pinGagal: 0, antreanGagal: [], tampilan: 'otomatis', layarPenuh: true,
+  zonaLabel: 'WITA', tzOffset: 480, tema: 'terang', deviceId: '', deviceNama: '', pinAktif: false, pinHash: '', pinMenit: 5, pinGagal: 0, antreanGagal: [], tampilan: 'otomatis', layarPenuh: true, namaBeda: [],
   wajibFotoNonTunai: false, struk: { nama: 'DocUsaha', alamat: '', telp: '', footer: 'Terima kasih atas kepercayaan Anda', kertas: '58' }
 };
 /* Alamat server disimpan tersamar (bukan teks biasa) & tidak ditampilkan ke Admin */
@@ -2296,7 +2367,7 @@ const Sandi = {
   }
 };
 /* versi server (Code.gs) minimal yang dibutuhkan plugin ini */
-const SERVER_MIN = '1.6.1';
+const SERVER_MIN = '1.6.2';
 function bandingVersi(a, b) {
   const x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
   for (let i = 0; i < 3; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
@@ -2412,9 +2483,22 @@ function buatPdf(x) {
   o += 'xref\n0 ' + (obj.length + 1) + '\n0000000000 65535 f \n' + pos.map((p) => String(p).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<< /Size ' + (obj.length + 1) + ' /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + xr + '\n%%EOF\n';
   const u = new Uint8Array(o.length); for (let i = 0; i < o.length; i++) u[i] = o.charCodeAt(i); return u.buffer;
 }
-/* "75T 1 (rusak)" */
+/* "75T 1 (cacat)" */
 function teksBarang(l) { return l.nama + ' ' + l.qty + (l.ket ? ' (' + l.ket + ')' : ''); }
 function angkaMin(n) { return (n < 0 ? '-' : '') + angka(Math.abs(n)); }
+/* v1.6.2: "TK. Mutiara Jaya" dan "mutiara jaya" -> kunci yang sama. "Bu" sengaja tidak dibuang: Pak Renta bukan Bu Renta. */
+function kunciNama(s) {
+  const k = String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' '), buang = ['tk', 'toko', 'tb', 'ud', 'cv', 'pt', 'pak', 'bapak', 'bpk', 'h', 'hj', 'haji']; let i = 0;
+  while (i < k.length - 1 && buang.indexOf(k[i]) >= 0) i++;
+  return k.slice(i).join('');
+}
+/* sama setelah sapaan dan tanda baca dibuang, atau beda satu huruf pada nama yang cukup panjang */
+function namaSerupa(a, b) {
+  const x = kunciNama(a), y = kunciNama(b); if (!x || !y) return false; if (x === y) return true;
+  if (Math.min(x.length, y.length) < 6 || Math.abs(x.length - y.length) > 1 || x.replace(/\D/g, '') !== y.replace(/\D/g, '')) return false;
+  let i = 0; while (i < x.length && x[i] === y[i]) i++;
+  return x.length === y.length ? x.slice(i + 1) === y.slice(i + 1) : x.length > y.length ? x.slice(i + 1) === y.slice(i) : x.slice(i) === y.slice(i + 1);
+}
 function tglPendek(s) { const p = String(s || '').split('-'); return p.length === 3 ? p[2] + '-' + p[1] : '-'; }
 /* harga jauh di luar grosir/eceran, biasanya kurang atau lebih nol (aturan sama dengan server) */
 function hargaAneh(b, h) { const g = Number(b.hargaGrosir) || 0, e = Number(b.hargaEceran) || 0, lo = Math.min(g || e, e || g), hi = Math.max(g, e); return hi > 0 && (h < lo * 0.6 || h > hi * 1.6); }
@@ -2978,16 +3062,17 @@ class KasirModal extends DocModal {
     const f1 = g.createDiv({ cls: 'docu-field docu-rel' }); f1.createEl('label', { text: 'Nama pelanggan / toko / instansi' + (wajibNama ? ' *' : '') });
     const nm = f1.createEl('input', { type: 'text', attr: { placeholder: 'Ketik beberapa huruf…', autocomplete: 'off' } }); nm.value = this.pm.nama;
     const sug = f1.createDiv({ cls: 'docu-suggest' });
+    const cekNm = v.infoNama(f1, () => this.cab, (x) => { this.pm.nama = x; nm.value = x; });
     const f2 = g.createDiv({ cls: 'docu-field' }); f2.createEl('label', { text: 'No. WhatsApp' });
     const wa = f2.createEl('input', { type: 'tel', attr: { placeholder: '08xx' } }); wa.value = this.pm.wa;
     const f3 = g.createDiv({ cls: 'docu-field is-full' }); f3.createEl('label', { text: 'Catatan pesanan (jadwal ambil / alamat kirim)' });
     const ct = f3.createEl('input', { type: 'text' }); ct.value = this.pm.catatan;
     wa.oninput = () => { this.pm.wa = wa.value; }; ct.oninput = () => { this.pm.catatan = ct.value; };
     nm.oninput = () => {
-      this.pm.nama = nm.value; sug.empty(); const q = nm.value.trim().toLowerCase(); if (q.length < 1) return;
+      this.pm.nama = nm.value; sug.empty(); cekNm(nm.value); const q = nm.value.trim().toLowerCase(); if (q.length < 1) return;
       d.pelanggan.filter((p) => p.nama.toLowerCase().indexOf(q) >= 0).slice(0, 6).forEach((p) => {
         const it = sug.createDiv({ cls: 'docu-suggest-item' }); it.createSpan({ cls: 'docu-suggest-name', text: p.nama }); it.createSpan({ cls: 'docu-muted', text: (p.wa || '') + ' · ' + p.jumlahTransaksi + 'x belanja' });
-        it.onmousedown = (e) => { e.preventDefault(); this.pm = { nama: p.nama, wa: p.wa || '', catatan: p.catatan || '' }; nm.value = p.nama; wa.value = this.pm.wa; ct.value = this.pm.catatan; sug.empty(); };
+        it.onmousedown = (e) => { e.preventDefault(); this.pm = { nama: p.nama, wa: p.wa || '', catatan: p.catatan || '' }; nm.value = p.nama; wa.value = this.pm.wa; ct.value = this.pm.catatan; sug.empty(); cekNm(p.nama); };
       });
     };
     nm.onblur = () => setTimeout(() => sug.empty(), 150);
@@ -3161,7 +3246,8 @@ class KasirModal extends DocModal {
     const fNama = kanan.createDiv({ cls: 'docu-field' }); fNama.createEl('label', { text: 'Nama pembeli (boleh kosong)' });
     const nm = fNama.createEl('input', { type: 'text', attr: { placeholder: 'Pelanggan umum', list: 'docu-ks-pel', autocomplete: 'off' } }); nm.value = this.pm.nama;
     const dl = fNama.createEl('datalist', { attr: { id: 'docu-ks-pel' } }); d.pelanggan.slice(0, 200).forEach((p) => { const o = dl.createEl('option'); o.value = p.nama; });
-    nm.oninput = () => { this.pm.nama = nm.value; const p = d.pelanggan.find((x) => x.nama === nm.value); if (p) { this.pm.wa = p.wa || ''; } };
+    const isiNm = () => { this.pm.nama = nm.value; const p = d.pelanggan.find((x) => x.nama === nm.value); if (p) { this.pm.wa = p.wa || ''; } }, cekNm = this.v.infoNama(fNama, () => this.cab, (x) => { nm.value = x; isiNm(); });
+    nm.oninput = () => { isiNm(); cekNm(nm.value); const p = fNama.querySelector('.dz-pita'); if (p) p.scrollIntoView({ block: 'nearest' }); }; cekNm(nm.value);
     kanan.createDiv({ cls: 'docu-stitle', text: 'Cara bayar' });
     const pills = kanan.createDiv({ cls: 'docu-ks-bayar' });
     [['Tunai', 'banknote'], ['Transfer', 'circle-arrow-down'], ['QRIS', 'smartphone']].forEach((m) => {
@@ -3300,11 +3386,17 @@ class DocUView extends ItemView {
       if (!this.isOwner()) this.s.cabang = d.cabangAktif;
       if (first || !this.shell) this.render(); else if (!(silent && this.sedangKetik())) this.renderContent(true);
       if (!silent) this.loadScreenData(this.s.screen, false);
+      if (this.isOwner() && d.ketCacat === false && !this.cacatJalan) this.rapikanCacat();
     } catch (e) {
       this.s.err = e.message; this.s.offline = e.code === 'NETWORK';
       if (!silent) new Notice('DocUsaha: ' + e.message, 6000);
       if (this.sess()) this.render();
     } finally { this.s.loading = false; this.renderStatus(); }
+  }
+  /* v1.6.2: sekali saja setelah server diperbarui; gagal = dicoba lagi saat plugin dibuka berikutnya */
+  async rapikanCacat() {
+    this.cacatJalan = true;
+    try { const r = await this.p.api.call('rapikanCacat', {}); if (!r.jumlah) return; new Notice('Keterangan "rusak" pada ' + r.jumlah + ' penjualan diubah menjadi "cacat".', 8000); await this.refresh(false, true); if (this.s.lap && this.s.lap.d && !this.s.lap.isian) await this.muatLaporan(false); } catch (e) { /* tidak mengganggu pemakaian */ }
   }
   async loadRiwayat(lagi) {
     const f = this.s.riwayatF, lama = lagi && this.s.riwayat && !this.s.riwayat.err ? this.s.riwayat : null;
@@ -4593,8 +4685,9 @@ class DocUView extends ItemView {
     const L = this.s.lap, v = D.v, barang = this.s.data.barang.filter((b) => b.cabang === L.cab), ulang = () => this.renderContent(true);
     const sisaTgl = (sku) => { const s = L.d.stok.find((x) => x.sku === sku); let n = s ? s.sisa : 0; if (D.tx) (D.tx.detail.lines || []).forEach((l) => { if (l.sku === sku) n += Number(l.qty); }); return n; };
     const A = hp ? this.kartu(el) : el.createDiv({ cls: 'dz-nama' }), T = hp ? 'is-tinggi' : '';
-    this.inTeks(this.label(A, 'Nama pembeli', 'is-2'), v.nama, (x) => { v.nama = x; hitung(); }, { ph: 'Umum', cls: T, saran: this.s.data.pelanggan.map((x) => x.nama) });
+    const nmJ = this.inTeks(this.label(A, 'Nama pembeli', 'is-2'), v.nama, (x) => { v.nama = x; hitung(); }, { ph: 'Umum', cls: T, saran: this.s.data.pelanggan.map((x) => x.nama) });
     this.inPilih(this.label(A, 'Bayar'), ['Tunai', 'Transfer', 'QRIS', 'Kredit'], v.metode, (x) => { v.metode = x; hitung(); }, { cls: T });
+    const cekNm = this.infoNama(hp ? A : el, () => L.cab, (x) => { v.nama = x; nmJ.value = x; hitung(); }); nmJ.addEventListener('input', () => cekNm(v.nama)); cekNm(v.nama);
     const B = hp ? this.kartu(el, 'Barang') : el.createDiv({ cls: 'dz-items' }), h = B.createDiv({ cls: 'dz-item is-judul' }); ['Barang', 'Jumlah', 'Harga', 'Total', ''].forEach((x) => h.createSpan({ text: x }));
     const cek = []; v.items.forEach((l, i) => {
       const r = B.createDiv({ cls: 'dz-item' }), b = barang.find((x) => x.sku === l.sku);
@@ -4603,7 +4696,7 @@ class DocUView extends ItemView {
       const hg = this.inAngka(r, l.harga, (n) => { l.harga = n; hitung(); }, { aria: 'Harga ' + (i + 1), cls: T }); if (b) hg.title = 'Eceran ' + angka(b.hargaEceran) + ', grosir ' + angka(b.hargaGrosir);
       const tot = r.createDiv({ cls: 'dz-tebal dz-num dz-tot' }); this.tmb(r, 'Hapus', 'is-teks', () => { v.items.splice(i, 1); if (!v.items.length) v.items.push({ sku: '', qty: '', harga: '' }); ulang(); }).setAttr('aria-label', 'Hapus barang ' + (i + 1));
       const ps = B.createDiv({ cls: 'dz-item-p' }), gr = b && b.hargaGrosir && b.hargaGrosir !== b.hargaEceran ? this.tmb(ps, '', 'is-link is-kecil', () => { l.harga = l.harga === b.hargaGrosir ? b.hargaEceran : b.hargaGrosir; hg.value = angka(l.harga); hitung(); }) : null, wr = ps.createSpan({ cls: 'dz-bad' }); r.addEventListener('focusin', () => { B.querySelectorAll('.dz-item-p').forEach((e) => e.toggleClass('is-on', e === ps)); });
-      this.inTeks(B.createDiv({ cls: 'dz-item-k' }), l.ket, (x) => { l.ket = x; hitung(); }, { aria: 'Keterangan kondisi barang ' + (i + 1), ph: 'Keterangan rusak, boleh kosong', cls: T });
+      this.inTeks(B.createDiv({ cls: 'dz-item-k' }), l.ket, (x) => { l.ket = x; hitung(); }, { aria: 'Keterangan kondisi barang ' + (i + 1), ph: 'Keterangan cacat, boleh kosong', cls: T });
       cek.push(() => {
         tot.setText(l.sku && l.qty && l.harga ? angka(l.qty * l.harga) : ''); if (!b) return false; const pakai = v.items.filter((y) => y.sku === l.sku).reduce((a, y) => a + (Number(y.qty) || 0), 0), sisa = sisaTgl(l.sku), aneh = !!l.harga && !String(l.ket || '').trim() && hargaAneh(b, l.harga);
         if (gr) gr.setText(l.harga === b.hargaGrosir ? 'Pakai harga eceran ' + angka(b.hargaEceran) : 'Pakai harga grosir ' + angka(b.hargaGrosir));
@@ -4786,7 +4879,7 @@ class DocUView extends ItemView {
     this.appBar(c, 'Tambah kredit lama', null, this.wide ? 'Untuk kredit yang sudah ada sebelum memakai Laporan Harian.' : 'Tidak mengubah stok dan kas');
     const body = c.createDiv({ cls: 'dz-isi' }), g = body.createDiv({ cls: 'dz-kolom is-kl' }), k = this.kartu(g);
     if (this.s.cabang === 'SEMUA') this.inPilih(this.label(k, 'Cabang'), this.s.data.cabangList, cab, (x) => { this.s.lapCabang = x; }, { cls: T });
-    const nm = this.inTeks(this.label(k, 'Nama pelanggan'), v.nama, (x) => { v.nama = x; }, { cls: T, saran: this.s.data.pelanggan.map((x) => x.nama) }); const q = k.createDiv({ cls: 'dz-tiga' }), sisa = () => sv.setText(angka((v.total || 0) - (v.terbayar || 0)));
+    const nm = this.inTeks(this.label(k, 'Nama pelanggan'), v.nama, (x) => { v.nama = x; }, { cls: T, saran: this.s.data.pelanggan.map((x) => x.nama) }); const cekNm = this.infoNama(k, () => this.lapCab(), (x) => { v.nama = x; nm.value = x; }); nm.addEventListener('input', () => cekNm(v.nama)); cekNm(v.nama); const q = k.createDiv({ cls: 'dz-tiga' }), sisa = () => sv.setText(angka((v.total || 0) - (v.terbayar || 0)));
     this.inTeks(this.label(q, 'Tanggal kredit', 'is-tgl'), v.tanggal, (x) => { v.tanggal = x; }, { type: 'date', cls: T }).setAttr('max', this.lapHari()); this.inAngka(this.label(q, 'Jumlah kredit'), v.total, (n) => { v.total = n; sisa(); }, { cls: T }); this.inAngka(this.label(q, 'Sudah dibayar'), v.terbayar, (n) => { v.terbayar = n; sisa(); }, { cls: T });
     this.inTeks(this.label(k, 'Catatan, boleh kosong'), v.catatan, (x) => { v.catatan = x; }, { ph: 'Misalnya nama barangnya', cls: T }); const sb = k.createDiv({ cls: 'dz-biru' }); sb.createSpan({ text: 'Sisa kredit' }); const sv = sb.createSpan({ cls: 'dz-19' }); sisa();
     const err = k.createDiv({ cls: 'dz-galat', attr: { role: 'alert' } }), simpan = (lagi) => async (b) => {
@@ -4807,7 +4900,7 @@ class DocUView extends ItemView {
     const blm = semua.filter((g) => !g.lunas), f = this.s.kreditFilter, total = blm.reduce((a, g) => a + g.sisa, 0), T = this.wide ? '' : 'is-tinggi', baru = () => this.go('kreditlama');
     this.appBar(c, 'Kredit (Piutang)', (a) => { if (!this.wide) return; this.tmb(a, 'Tambah kredit lama', 'is-lembut', baru); const t = a.createDiv({ cls: 'dz-total' }); t.createDiv({ cls: 'dz-redup', text: 'Total belum dibayar' }); t.createDiv({ cls: 'dz-24', text: 'Rp' + this.nn(total) }); }, this.wide ? (this.s.cabang === 'SEMUA' ? 'Semua cabang' : 'Cabang ' + this.s.cabang) + ', ' + blm.length + ' nama belum lunas' : 'Belum dibayar Rp' + this.nn(total));
     if (!this.wide) this.kaki = (el) => this.tmb(el, 'Tambah kredit lama', 'is-lembut is-penuh', baru);
-    const body = c.createDiv({ cls: 'dz-isi' }); if (this.tunggu(body, K)) return;
+    const body = c.createDiv({ cls: 'dz-isi' }); if (this.tunggu(body, K)) return; this.pitaNama(body);
     const g = body.createDiv({ cls: 'dz-kolom is-kredit' }), kiri = this.wide ? g.createDiv({ cls: 'dz-kartu is-rapat' }) : g.createDiv({ cls: 'dz-kol' }), atas = kiri.createDiv({ cls: 'dz-atas' });
     const q = this.inTeks(atas, this.s.kreditQ, (x) => { this.s.kreditQ = x; gambar(); }, { ph: 'Cari nama', aria: 'Cari nama', cls: T }); q.type = 'search';
     const tb = atas.createDiv({ cls: 'dz-kelompok is-tab' }); [['semua', 'Semua', semua.length], ['belum', 'Belum lunas', blm.length], ['lunas', 'Lunas', semua.length - blm.length]].forEach((t) => this.tmb(tb, t[1] + ' (' + t[2] + ')', f === t[0] ? 'is-utama' : 'is-biasa', () => { this.s.kreditFilter = t[0]; this.renderContent(true); }));
@@ -4823,6 +4916,7 @@ class DocUView extends ItemView {
   rincianKredit(el, g) {
     const own = this.isOwner(), T = this.wide ? '' : 'is-tinggi'; if (this.wide) { const h = el.createDiv({ cls: 'dz-kepala' }); h.createDiv({ cls: 'dz-21', text: g.nama }); this.lencana(h, g.lunas ? 'Lunas' : 'Belum lunas'); }
     const n = el.createDiv({ cls: 'dz-tiga is-tetap' }); [['Total kredit', g.list.reduce((a, p) => a + p.total, 0)], ['Sudah dibayar', g.list.reduce((a, p) => a + p.terbayar, 0)], ['Sisa', g.sisa]].forEach((x) => { const e = n.createDiv(); e.createDiv({ cls: 'dz-kecil', text: x[0] }); e.createDiv({ cls: 'dz-19', text: this.nn(x[1]) }); });
+    if (own) this.tmb(el, 'Gabungkan dengan nama lain', 'is-link is-kecil dz-kiri dz-gabung', () => this.formGabung(g.cabang, g.nama, ''));
     el.createDiv({ cls: 'dz-h3 dz-jarak', text: 'Catatan kredit' });
     g.list.forEach((p) => {
       const r = el.createDiv({ cls: 'dz-kr' }); r.createDiv({ cls: 'dz-tebal', text: tglPendek(p.tanggal) }); const a = r.createDiv({ cls: 'docu-grow' }); a.createDiv({ text: p.lama ? p.catatan || 'Kredit lama' : String(p.barang).replace(/ ×/g, ' ') });
@@ -4843,6 +4937,60 @@ class DocUView extends ItemView {
     });
     this.tmb(r, 'Isi lunas', 'is-biasa', () => { V.n = buka.find((x) => x.id === V.id).sisa; const i = b.querySelector('input[inputmode]'); i.value = angka(V.n); }); this.tmb(r, 'Tagih WA', 'is-biasa', () => bukaWA(g.wa, 'Halo ' + g.nama + ',\nIni pengingat tagihan dari *DocUsaha Cabang ' + g.cabang + '*.\n\n' + buka.map((p) => '• ' + tglAngka(p.tanggal) + ': ' + (p.lama ? '' : p.barang + ', ') + 'sisa ' + rp(p.sisa)).join('\n') + '\n\n*Total sisa: ' + rp(g.sisa) + '*\n\nTerima kasih 🙏'));
     const kt = w.createDiv({ cls: 'dz-redup' }), ket = () => kt.setText('Otomatis masuk ke laporan ' + (V.t === this.lapHari() ? 'hari ini' : tglPendek(V.t)) + '.'); ket();
+  }
+
+  /* ---------------- v1.6.2: NAMA SAMA ATAU MIRIP ---------------- */
+  /* [{ nama, sisa }] satu cabang, tanpa dobel huruf besar/kecil */
+  daftarNama(cab) {
+    const m = {}, K = this.s.kreditX, tambah = (n) => { n = String(n || '').trim(); const k = n.toLowerCase(); if (n && k !== 'pelanggan umum') m[k] = m[k] || { nama: n, sisa: 0 }; return m[k]; };
+    (this.s.data.pelanggan || []).forEach((p) => { if (String(p.cabang).split(',').some((x) => x.trim() === cab)) tambah(p.nama); });
+    const kr = K && !K.err && K.piutang ? K.piutang : this.s.data.piutang || []; kr.forEach((p) => { if (p.cabang !== cab || p.status === 'Batal') return; const x = tambah(p.nama); if (x) x.sisa += p.sisa; });
+    return Object.values(m).sort((a, b) => a.nama.localeCompare(b.nama));
+  }
+  /* pemberitahuan di bawah kolom nama */
+  infoNama(el, cab, pakai) {
+    const w = el.createDiv({ cls: 'dz-info-nama', attr: { role: 'status' } });
+    const cek = (teks) => {
+      w.empty(); const s = String(teks || '').trim(), l = s.toLowerCase(); if (!s) return; const semua = this.daftarNama(cab()), pas = semua.find((x) => x.nama.toLowerCase() === l), utang = (x) => (x.sisa > 0 ? ', kredit belum lunas ' + angka(x.sisa) : '');
+      if (pas) w.createDiv({ cls: 'dz-hijau-muda', text: 'Nama ini sudah ada di daftar' + utang(pas) + '.' });
+      semua.filter((x) => x !== pas && namaSerupa(x.nama, s) && !this.sudahBeda(cab(), x.nama, s)).slice(0, 3).forEach((x) => {
+        const r = w.createDiv({ cls: 'dz-kuning dz-pita' }); r.createSpan({ text: 'Mungkin toko yang sama: ' + x.nama + utang(x) + '.' }); this.tmb(r, 'Pakai ' + x.nama, 'is-biasa is-kecil', () => { pakai(x.nama); cek(x.nama); });
+      });
+    };
+    return cek;
+  }
+  kunciBeda(cab, a, b) { return [cab].concat([a, b].map((x) => x.trim().toLowerCase()).sort()).join('|'); }
+  sudahBeda(cab, a, b) { return (this.p.settings.namaBeda || []).indexOf(this.kunciBeda(cab, a, b)) >= 0; }
+  /* pita di halaman Kredit dan Nama Pemesan, khusus Owner karena hanya Owner yang bisa menggabung */
+  pitaNama(body) {
+    if (!this.isOwner()) return; const L = [];
+    (this.s.cabang === 'SEMUA' ? this.s.data.cabangList : [this.s.cabang]).forEach((cab) => { const n = this.daftarNama(cab); n.forEach((a, i) => n.slice(i + 1).forEach((b) => { if (namaSerupa(a.nama, b.nama) && !this.sudahBeda(cab, a.nama, b.nama)) L.push([cab, a, b]); })); });
+    if (!L.length) return; const k = body.createDiv({ cls: 'dz-kuning dz-pita-nama' }); k.createDiv({ cls: 'dz-tebal', text: L.length + ' pasang nama mungkin toko yang sama' });
+    L.slice(0, 5).forEach((x) => {
+      const r = k.createDiv({ cls: 'dz-pita' }), t = r.createSpan(); t.createEl('strong', { text: x[1].nama }); t.createSpan({ text: ' dan ' }); t.createEl('strong', { text: x[2].nama }); if (this.s.cabang === 'SEMUA') t.createSpan({ text: ', ' + x[0] });
+      const b = r.createDiv({ cls: 'dz-kelompok' }); this.tmb(b, 'Gabungkan', 'is-utama is-kecil', () => this.formGabung(x[0], x[1].nama, x[2].nama));
+      this.tmb(b, 'Toko berbeda', 'is-biasa is-kecil', async () => { const s = this.p.settings; s.namaBeda = (s.namaBeda || []).concat(this.kunciBeda(x[0], x[1].nama, x[2].nama)); await this.p.saveSettings(); this.renderContent(true); });
+    });
+    if (L.length > 5) k.createDiv({ text: 'Masih ada ' + (L.length - 5) + ' pasang lagi setelah ini.' });
+  }
+  formGabung(cab, a, b) {
+    const N = this.daftarNama(cab), op = N.map((x) => [x.nama, x.nama + (x.sisa > 0 ? ', belum lunas ' + angka(x.sisa) : '')]), ada = (n) => (N.find((x) => x.nama.toLowerCase() === String(n || '').toLowerCase()) || {}), B = b || (N.find((x) => x.nama !== ada(a).nama && namaSerupa(x.nama, a)) || {}).nama || '';
+    new FormModal(this.app, { title: 'Gabungkan nama', icon: 'users', submit: 'Gabungkan',
+      intro: 'Cabang ' + cab + '. Semua penjualan, kredit, pembayaran, dan pesanan dari nama yang dihapus pindah ke nama yang dipakai. Jumlah uang, stok, dan tanggal tidak berubah. Setelah digabung, tidak bisa dipisah lagi lewat tombol.',
+      values: { ke: ada(a).nama || '', dari: ada(B).nama || '' },
+      fields: [{ key: 'ke', label: 'Nama yang dipakai', type: 'select', options: op, required: true, full: true }, { key: 'dari', label: 'Nama yang dihapus', type: 'select', options: [['', 'Pilih nama']].concat(op), required: true, full: true }],
+      extra: (el) => { el.addClass('dz-biru'); el.createSpan({ text: 'Kredit belum lunas setelah digabung' }); el.createSpan({ cls: 'dz-19' }); },
+      onUpdate: (m) => { if (m.extraEl && m.extraEl.lastElementChild) m.extraEl.lastElementChild.setText(angka((ada(m.vals.ke).sisa || 0) + (m.vals.dari && m.vals.dari !== m.vals.ke ? ada(m.vals.dari).sisa || 0 : 0))); },
+      onSubmit: async (v) => {
+        if (v.dari === v.ke) throw new Error('Kedua nama sama. Pilih dua nama yang berbeda.');
+        let r; try { r = await this.p.api.call('gabungNama', { cabang: cab, dari: v.dari, ke: v.ke }); }
+        catch (e) { throw /Aksi tidak dikenal/.test(e.message) ? new Error('Server belum diperbarui. Pasang Code.gs v' + SERVER_MIN + ' dulu.') : e; }
+        new Notice(v.dari + ' digabung ke ' + r.nama + (r.sisa > 0 ? ', kredit belum lunas ' + angka(r.sisa) : ''));
+        if (r.kembar.length) new Notice('Periksa kredit ' + r.nama + ': ' + r.kembar.map((x) => tglPendek(x.tanggal) + ' ' + angka(x.total)).join(', ') + ' tercatat dua kali.', 15000);
+        this.s.bayarK = null; this.s.kreditNama = cab + '|' + r.nama.toLowerCase();
+        await this.loadKredit(); this.refresh(false, true); const L = this.s.lap; if (L && L.d && L.cab === cab) { try { this.terimaLaporan(await this.p.api.call('laporanHarian', { cabang: L.cab, tanggal: L.tgl })); } catch (e) { /* dimuat lagi saat halaman dibuka */ } }
+      }
+    }).open();
   }
 
   /* v1.4.3: betulkan kredit lama yang salah ketik */
@@ -4931,7 +5079,7 @@ class DocUView extends ItemView {
   scrPelanggan(c) {
     const d = this.s.data;
     this.appBar(c, 'Nama Pemesan / Pelanggan');
-    const body = c.createDiv({ cls: 'docu-pad' });
+    const body = c.createDiv({ cls: 'docu-pad' }); this.pitaNama(body);
     const q = body.createEl('input', { type: 'search', cls: 'docu-input', attr: { placeholder: 'Cari nama pemesan atau nomor WA…' } });
     const l = body.createDiv({ cls: 'docu-list' });
     const draw = () => {
@@ -4962,7 +5110,7 @@ class DocUView extends ItemView {
       new TextModal(this.app, 'Riwayat Pemesan', L.join('\n'), [
         { text: 'Jual lagi', icon: 'shopping-cart', cta: true, fn: (m) => { m.close(); const k = new KasirModal(this.app, this); k.open(); k.pm = { nama: p.nama, wa: p.wa || '', catatan: p.catatan || '' }; k.draw(); } },
         { text: 'WhatsApp', icon: 'message-circle', fn: () => bukaWA(p.wa, 'Halo ' + p.nama + ', ') }
-      ]).open();
+      ].concat(this.isOwner() ? [{ text: 'Gabungkan nama', icon: 'users', fn: (m) => { m.close(); this.formGabung(this.s.cabang === 'SEMUA' ? String(p.cabang).split(',')[0].trim() : this.s.cabang, p.nama, ''); } }] : [])).open();
     } catch (e) { new Notice(e.message); }
   }
 
